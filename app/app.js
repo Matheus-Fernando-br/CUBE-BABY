@@ -1,5 +1,6 @@
 import { MidiLink } from './midi.js';
 import { FootswitchFSM, MODES, GESTURE_SLOT } from './fsm.js';
+import { pullAll, getCfg, setCfg, status as syncStatus, DEFAULT_URL } from './sync.js';
 import { ProfileStore, EffectLibrary, slotFromEffect } from './store.js';
 import { TapTempo, delayStepFromMs } from './tap.js';
 import { LevelMeter, fmtDb } from './meter.js';
@@ -36,6 +37,7 @@ document.querySelectorAll('.sidebtn').forEach((b) => (b.onclick = () => {
 }));
 window.addEventListener('resize', moveInk);
 
+await Promise.race([pullAll(), new Promise((r) => setTimeout(r, 3500))]); // traz a biblioteca do banco antes de montar a tela
 const store = new ProfileStore();
 const lib = new EffectLibrary(); let selFx = lib.items[0]?.id;
 const tapper = new TapTempo();
@@ -551,10 +553,16 @@ async function storeToSlot(s) {
 $('dEdit').onclick = async () => { if (!pedalReady()) return; liveKind = 'edit'; if (await enterEditNow()) openEditModal(); };
 async function enterEditNow() { try { const p = live?.preset ?? 0; live = await withProgress('Entrando em EDIT', 3, async (say) => { say('copiando preset ' + 'ABC'[p]); busy++; try { return await link.enterEdit(p); } finally { busy--; } }, 'Pedaleira em modo EDIT'); markLive(); return true; } catch (e) { log('block', 'Falha ao entrar em EDIT: ' + e.message); return false; } }
 function openLiveModal() {
-  openModal({ title: 'Modo LIVE PRESET', locked: true, body: '<p>✔ A pedaleira está em <b>LIVE</b>: os knobs mandam no som e os footswitches ligam/desligam as seções (reverb+cab, delay+mod, amp).</p><p class="muted">Aqui não há o que salvar. <b>Sair</b> volta ao modo PRESET (A/B/C).</p>',
-    actions: [{ label: 'Sair', primary: true, onClick: async () => { try { live = await withProgress('Saindo do LIVE', 2, async (say) => { say('voltando ao modo PRESET'); busy++; try { let st = await link.setLive('mode', 1); if (st.preset > 2) st = await link.setLive('preset', lastPreset); return st; } finally { busy--; } }, 'Pedaleira no modo PRESET'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } return true; } }] });
+  openModal({ title: 'Modo LIVE PRESET', locked: true, body: '<p>✔ A pedaleira está em <b>LIVE</b>: os knobs mandam no som e os footswitches ligam/desligam as seções (reverb+cab, delay+mod, amp).</p><p class="muted"><b>Guardar</b> salva o som atual no slot escolhido (como segurar o footswitch). <b>Sair</b> volta ao modo PRESET (A/B/C).</p><label class="fld">Guardar no slot <select id="edSlot"><option value="0">1 — A</option><option value="1">2 — B</option><option value="2">3 — C</option></select></label>',
+    actions: [{ label: 'Sair', onClick: async () => { try { live = await withProgress('Saindo do LIVE', 2, async (say) => { say('voltando ao modo PRESET'); busy++; try { let st = await link.setLive('mode', 1); if (st.preset > 2) st = await link.setLive('preset', lastPreset); return st; } finally { busy--; } }, 'Pedaleira no modo PRESET'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } return true; } },
+      { label: 'Guardar no slot', primary: true, onClick: async () => { const s = +$('edSlot').value; await storeToSlot(s); openLiveModal(); return true; } }] });
 }
 $('dLive').onclick = async () => { if (!pedalReady()) return; liveKind = 'live'; try { live = await withProgress('Entrando em LIVE', 2, async (say) => { say('enviando à pedaleira'); busy++; try { return await link.setLive('mode', 0); } finally { busy--; } }, 'Pedaleira em modo LIVE'); markLive(); openLiveModal(); } catch (e) { log('block', 'Falha: ' + e.message); } };
 
 $('selOut').addEventListener('change', () => setTimeout(syncLive, 400));
 renderMode(); renderProfiles(); renderFxLib(); renderFxForm(); renderFxTable(); renderTap(null); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');
+
+// ---------- Sincronizacao (MongoDB via API) ----------
+function renderSync() { const c = getCfg(); $('syUrl').value = c?.url || DEFAULT_URL; $('syKey').value = c?.key || ''; $('syState').textContent = c ? `${syncStatus.state}${syncStatus.msg ? ' · ' + syncStatus.msg : ''}` : 'desligada (sem chave): os dados ficam só neste navegador'; }
+$('sySave').onclick = async () => { setCfg($('syUrl').value.trim(), $('syKey').value.trim()); $('syState').textContent = 'sincronizando…'; const ch = await pullAll(() => location.reload()); if (!ch) renderSync(); };
+renderSync();

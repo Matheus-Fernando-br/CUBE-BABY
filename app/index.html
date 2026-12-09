@@ -75,6 +75,13 @@
 
 <section id="conn" class="view on">
   <div class="card">
+    <h2>Sincronização (MongoDB)</h2>
+    <p class="note">Guarda a biblioteca de efeitos e os perfis no seu banco, para abrir em qualquer aparelho. Sem chave, tudo fica só neste navegador.</p>
+    <label class="fld">Endereço da API <input id="syUrl" type="url"></label>
+    <label class="fld">Chave da API <input id="syKey" type="password" autocomplete="off"></label>
+    <div class="row"><button id="sySave" class="primary">Salvar e sincronizar</button><span id="syState" class="muted"></span></div>
+  </div>
+  <div class="card">
     <h2>Conexão</h2>
     <p class="note">Validado na sua unidade: leitura (identidade, banco A/B/C, 8 IRs) e gravação do banco A/B/C com leitura de volta. Firmware e demais escritas seguem bloqueados.</p>
     <div class="row">
