@@ -12,6 +12,8 @@
 <header class="top">
   <div class="brand"><span class="logo"></span><h1>Cube Baby <small>MB V13</small></h1></div>
 
+  <button class="homebtn" id="btnHome" title="Dashboard central"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Dashboard</span></button>
+
   <div class="seg" id="modeSeg" role="tablist" aria-label="Modo">
     <span class="thumb"></span>
     <button data-m="ORIGINAL" role="tab">Original</button>
@@ -31,22 +33,55 @@
 </header>
 
 <nav class="tabs" id="tabs">
-  <button data-v="conn" class="on">Pedaleira</button>
-  <button data-v="play" data-only="MODIFICADO">Slots</button>
-  <button data-v="editor" data-only="MODIFICADO">Editor</button>
-  <button data-v="ir">IR</button>
-  <button data-v="logsec">Log</button>
+  <button data-v="dash" class="on"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Dashboard</button>
+  <button data-v="conn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Conexão</button>
+  <button data-v="pedO" data-only="ORIGINAL"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Pedaleira</button>
+  <button data-v="play" data-only="MODIFICADO"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Pedaleira</button>
+  <button data-v="editor" data-only="MODIFICADO"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Editor</button>
+  <button data-v="ir"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-7 4 14 3-10 2 5 2-2h4"/></svg>IR</button>
   <span class="ink"></span>
 </nav>
 
 <main>
-<div class="card modebanner" id="modeBanner">
+<!-- ============ DASHBOARD ============ -->
+<section id="dash" class="view on">
+  <div class="card modebanner" id="modeBanner">
   <div><b id="mbTitle"></b><p id="mbText" class="muted"></p></div>
   <ol id="mbSteps"></ol>
 </div>
+  <div class="card">
+    <div class="split">
+      <div><h2>Acesso rápido</h2><p class="muted">Só consulta: nada aqui altera a pedaleira. Para editar, use as abas.</p></div>
+      <button id="dTuner" class="primary big">Afinador</button>
+    </div>
+  </div>
+  <div class="card" data-only="ORIGINAL">
+    <h2>Presets de fábrica</h2>
+    <div id="dPresets" class="qgrid3"></div>
+    <div class="row"><button id="dEdit">Edit preset</button><button id="dLive">Live preset</button></div>
+  </div>
+  <div class="card" data-only="MODIFICADO">
+    <h2>9 slots</h2>
+    <div id="dSlots" class="qgrid3"></div>
+    <h3>Atalhos A+B e B+C (toque curto)</h3>
+    <div class="row"><button disabled title="Ideia: ciclar as páginas 1 → 2 → 3">A+B · toque curto — em breve</button><button disabled title="Ideia: tap tempo do delay">B+C · toque curto — em breve</button></div>
+    <p class="muted">Ideias: A+B curto = próxima página (1→2→3→1) · B+C curto = tap tempo do delay · ou liga/desliga o IR. Diga qual prefere.</p>
+  </div>
+</section>
 
-<!-- ============ PEDALEIRA ============ -->
-<section id="conn" class="view on">
+<!-- ============ PEDALEIRA (ORIGINAL) ============ -->
+<section id="pedO" class="view">
+  <div class="card" id="bank">
+    <h2>Presets A / B / C</h2>
+    <p class="muted">Leia, salve o backup, desligue <i>Somente leitura</i> e edite. Gravar pede confirmação e confere por leitura de volta.</p>
+    <div id="bankForm" class="bankform muted">Leia a pedaleira para carregar os valores.</div>
+    <div class="row"><button id="btnApply" class="primary" disabled>Gravar na pedaleira</button><button id="bankReset" disabled>Descartar edições</button></div>
+    <div id="bankMsg" class="muted"></div>
+  </div>
+</section>
+
+<!-- ============ CONEXÃO ============ -->
+<section id="conn" class="view">
   <div class="card">
     <h2>Conexão</h2>
     <p class="note">Validado na sua unidade: leitura (identidade, banco A/B/C, 8 IRs) e gravação do banco A/B/C com leitura de volta. Firmware e demais escritas seguem bloqueados.</p>
@@ -67,12 +102,9 @@
     <pre id="readOut" class="out">Leitura ainda não feita.</pre>
   </div>
 
-  <div class="card" id="bank" data-only="ORIGINAL">
-    <h2>Presets A / B / C</h2>
-    <p class="muted">Leia, salve o backup, desligue <i>Somente leitura</i> e edite. Gravar pede confirmação e confere por leitura de volta.</p>
-    <div id="bankForm" class="bankform muted">Leia a pedaleira para carregar os valores.</div>
-    <div class="row"><button id="btnApply" class="primary" disabled>Gravar na pedaleira</button><button id="bankReset" disabled>Descartar edições</button></div>
-    <div id="bankMsg" class="muted"></div>
+  <div class="card">
+    <div class="split"><h2>Log USB-MIDI / SysEx</h2><div class="row"><button id="logClear">Limpar</button><button id="logExp">Exportar</button></div></div>
+    <pre id="log" class="out log"></pre>
   </div>
 </section>
 
@@ -86,11 +118,9 @@
       </div>
       <div class="row">
         <button id="btnToggleMode">Alternar (A+B longo)</button>
-        <button id="btnTuner">Afinador (B+C longo)</button>
         <button id="btnOriginal">Voltar ao original</button>
       </div>
     </div>
-    <div id="tunerBar" class="tuner hidden">Afinador ativo — saída silenciada</div>
     <div id="pedalState" class="muted"></div>
   </div>
 
@@ -129,6 +159,14 @@
     <div id="bt" class="muted"><label class="switch off"><input type="checkbox" id="btToggle" disabled><span class="track"></span><span class="lbl">Bluetooth A2DP</span></label>
       Fica sempre como no firmware (o A+B longo real liga/desliga o Bluetooth; remapear exige firmware).</div>
   </div>
+  <div class="card">
+    <h2>Medidor de nível <span class="tagline">áudio USB</span></h2>
+    <p class="muted">Mede o sinal que a pedaleira envia ao computador pelo USB (entrada "USB-Audio"). Para comparar slots: deixe o slot ativo na pedaleira, toque uma nota constante e clique em <i>Medir slot atual</i> (5 s). O navegador vai pedir permissão de microfone.</p>
+    <div class="row"><select id="mDev"></select><button id="mStart">Ligar medidor</button><button id="mMeasure" class="primary" disabled>Medir slot atual (5 s)</button></div>
+    <div class="meter"><div class="bar"><i id="mBar"></i><b id="mPeak"></b></div><span id="mText" class="muted">desligado</span></div>
+    <div id="mTable"></div>
+  </div>
+  <div class="card"><h2>Efeitos</h2><div id="fxTable"></div></div>
 </section>
 
 <!-- ============ EDITOR ============ -->
@@ -138,14 +176,6 @@
     <div id="edForm"></div>
     <div id="edWarn" class="warn"></div>
   </div>
-  <div class="card">
-    <h2>Medidor de nível <span class="tagline">áudio USB</span></h2>
-    <p class="muted">Mede o sinal que a pedaleira envia ao computador pelo USB (entrada "USB-Audio"). Para comparar slots: deixe o slot ativo na pedaleira, toque uma nota constante e clique em <i>Medir slot atual</i> (5 s). O navegador vai pedir permissão de microfone.</p>
-    <div class="row"><select id="mDev"></select><button id="mStart">Ligar medidor</button><button id="mMeasure" class="primary" disabled>Medir slot atual (5 s)</button></div>
-    <div class="meter"><div class="bar"><i id="mBar"></i><b id="mPeak"></b></div><span id="mText" class="muted">desligado</span></div>
-    <div id="mTable"></div>
-  </div>
-  <div class="card"><h2>Efeitos</h2><div id="fxTable"></div></div>
 </section>
 
 <!-- ============ IR ============ -->
@@ -169,15 +199,10 @@
   </div>
 </section>
 
-<!-- ============ LOG ============ -->
-<section id="logsec" class="view">
-  <div class="card">
-    <div class="split"><h2>Log USB-MIDI / SysEx</h2><div class="row"><button id="logClear">Limpar</button><button id="logExp">Exportar</button></div></div>
-    <pre id="log" class="out log"></pre>
-  </div>
-</section>
-
 </main>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-card" id="modalCard"><button class="x" id="modalX" aria-label="Fechar">×</button><h2 id="modalTitle"></h2><div id="modalBody"></div><div class="row modal-actions" id="modalActions"></div></div>
+</div>
 <div id="toasts" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>

@@ -2,6 +2,7 @@ import { MidiLink } from './midi.js';
 import { FootswitchFSM, MODES, GESTURE_SLOT } from './fsm.js';
 import { ProfileStore } from './store.js';
 import { LevelMeter, fmtDb } from './meter.js';
+import { PitchListener } from './tuner.js';
 import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
 import { buildBankForPage, pageOfSlot, PAGES } from './modified.js';
 import { parseWav, validateIr, convertIr } from './ir.js';
@@ -27,6 +28,8 @@ document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === b.dataset.v));
   moveInk(); window.scrollTo({ top: 0, behavior: 'smooth' });
 }));
+const goTab = (v) => document.querySelector(`#tabs button[data-v="${v}"]`)?.click();
+$('btnHome').onclick = () => goTab('dash');
 window.addEventListener('resize', moveInk);
 
 const store = new ProfileStore();
@@ -37,7 +40,7 @@ let profileId = store.profiles[0].id, selSlot = 1, lastIr = null;
 const fsm = new FootswitchFSM({}, (ev) => {
   log('info', 'FSM ' + JSON.stringify(ev));
   if (ev.type === 'mode') { renderMode(); syncPedalToMode(); }
-  if (ev.type === 'tuner') $('tunerBar').classList.toggle('hidden', !ev.active);
+  if (ev.type === 'tuner') (ev.active ? openTuner() : closeModal());
   if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); renderPageBar(); if (fsm.mode === MODES.MODIFICADO) pageSelected(pageOfSlot(ev.slot)); }
 });
 setInterval(() => fsm.tick(performance.now()), 10);
@@ -64,16 +67,15 @@ function renderMode() {
   const m = fsm.mode === MODES.MODIFICADO;
   $('mbTitle').textContent = m ? 'Modo MODIFICADO — 9 slots em 3 páginas' : 'Modo ORIGINAL — os 3 presets de fábrica A/B/C';
   $('mbText').textContent = m ? 'Cada página grava 3 slots nos presets A/B/C da pedaleira; os pedais físicos escolhem entre os 3 carregados. Seus presets originais ficam guardados e voltam ao trocar para Original.' : 'Aqui você mexe direto nos 3 presets reais da pedaleira, como no software oficial. Nada de 9 slots neste modo.';
-  $('mbSteps').innerHTML = (m ? ['Aba Slots: escolha a página (1, 2 ou 3) e clique em Carregar página', 'Aba Editor: ajuste o som de cada slot', 'Aba IR: troque o gabinete (opcional)', 'Para voltar ao normal: botão Original lá em cima'] : ['Aba Pedaleira: Detectar portas → Ler da pedaleira → Salvar backup', 'Desligue "Somente leitura"', 'Edite os presets A/B/C e clique em Gravar', 'Aba IR: troque o gabinete (opcional)']).map((x) => `<li>${x}</li>`).join('');
-  const act = document.querySelector('#tabs button.on'); if (act?.dataset.only && act.dataset.only !== fsm.mode) document.querySelector('#tabs button[data-v="conn"]').click();
+  $('mbSteps').innerHTML = (m ? ['Conexão: detectar portas, ler, salvar backup', 'Pedaleira: escolha a página, carregue e ajuste os efeitos', 'Editor: edite o que vai em cada um dos 9 slots', 'Dashboard: acesso rápido (só consulta)'] : ['Conexão: detectar portas → ler → salvar backup', 'Desligue "Somente leitura"', 'Pedaleira: edite os presets A/B/C e grave', 'IR: troque o gabinete (opcional)']).map((x) => `<li>${x}</li>`).join('');
+  const act = document.querySelector('#tabs button.on'); if (act?.dataset.only && act.dataset.only !== fsm.mode) goTab('dash');
   if (fsm.mode !== lastShownMode) { lastShownMode = fsm.mode; playModeChange(m); }
   document.body.dataset.mode = fsm.mode; $('modeName').textContent = m ? 'Modificado' : 'Original';
   $('slotHint').textContent = m ? 'Toque = página 1 (slots 1-3) · Duplo = página 2 (4-6) · Longo = página 3 (7-9). A+B longo volta ao Original; B+C longo = afinador.' : 'Comportamento de fábrica preservado. A+B longo entra em Modificado (no firmware real o A+B longo é o Bluetooth, que fica sempre ligado).';
-  renderSlots(); renderPageBar(); renderPedalState();
+  renderSlots(); renderPageBar(); renderPedalState(); renderDash();
 }
 $('modeSeg').querySelectorAll('button').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
 $('btnToggleMode').onclick = () => setMode(fsm.mode === MODES.ORIGINAL ? MODES.MODIFICADO : MODES.ORIGINAL);
-$('btnTuner').onclick = () => { fsm.tunerActive = !fsm.tunerActive; $('tunerBar').classList.toggle('hidden', !fsm.tunerActive); };
 $('btnOriginal').onclick = async () => { fsm.mode = MODES.ORIGINAL; renderMode(); await syncPedalToMode(true); };
 
 // ---------- Modo MODIFICADO na pedaleira (nível A: grava 3 slots em A/B/C) ----------
@@ -159,7 +161,7 @@ $('btnRead').onclick = async () => {
     lastRead = await link.readAll(manual, (s) => log('info', 'lido: ' + s));
     const bank = decodePresetBank(lastRead.bank);
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + bank.map((p) => `${p.name}: type=${p.type} gain=${p.gain} tone=${p.tone} rev=${p.reverb} fb=${p.feedback} vol=${p.volume} time=${p.time} mix=${p.mix} mod=${p.modulation} cab=${p.cabinet} secoes(ir/delay/tone)=${p.irSection}/${p.delaySection}/${p.toneSection}`).join('\n');
-    link.backupComplete = false; bankEdit = null; detectLoaded(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite();
+    link.backupComplete = false; bankEdit = null; detectLoaded(); renderDash(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite();
     log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado. Salve o backup para liberar a gravação.'); toast('Pedaleira lida', 'ok');
   } catch (e) { log('block', 'Leitura falhou: ' + e.message); }
 };
@@ -224,6 +226,7 @@ $('bkFile').onchange = async (e) => {
 
 // ---------- Perfis ----------
 function renderProfiles() {
+  queueMicrotask(() => renderDash());
   $('selProfile').innerHTML = store.profiles.map((p) => `<option value="${p.id}" ${p.id === profileId ? 'selected' : ''}>${p.name}</option>`).join('');
   renderSlots(); renderEditor(); renderPageBar();
 }
@@ -328,3 +331,68 @@ $('mMeasure').onclick = async () => {
   renderMeterTable(); $('mMeasure').disabled = false; log('info', `Medido slot ${s.slot}: média ${fmtDb(r.rmsDb)}, pico ${fmtDb(r.peakDb)}`);
 };
 renderMeterTable();
+
+// ---------- Pop-up generico ----------
+let modalClose = null;
+function openModal({ title, body, actions = [], cls = '', onClose }) {
+  $('modalTitle').textContent = title; $('modalBody').innerHTML = body; modalClose = onClose || null; $('modalCard').className = 'modal-card ' + cls;
+  $('modalActions').innerHTML = '';
+  for (const a of actions) { const b = document.createElement('button'); b.textContent = a.label; if (a.primary) b.className = 'primary'; b.onclick = async () => { const keep = a.onClick ? await a.onClick() : false; if (keep !== true) closeModal(); }; $('modalActions').appendChild(b); }
+  $('modal').classList.remove('hidden');
+}
+function closeModal() { if ($('modal').classList.contains('hidden')) return; $('modal').classList.add('hidden'); const f = modalClose; modalClose = null; if (f) f(); }
+$('modalX').onclick = closeModal; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+
+// ---------- Afinador (pop-up que bloqueia a tela; usa o audio USB da pedaleira) ----------
+let pitch = null;
+async function openTuner() {
+  if (!$('modal').classList.contains('hidden')) closeModal();
+  fsm.tunerActive = true;
+  openModal({ title: 'Afinador', cls: 'tuner-modal', onClose: stopTuner, actions: [{ label: 'Fechar afinador', primary: true }],
+    body: `<div class="tuner-wrap"><div class="tn-ind" id="tnMinus"><i>−</i>soltar</div><div class="tn-circle" id="tnCircle"><div><b id="tnNote">—</b><small id="tnInfo">toque uma corda</small></div></div><div class="tn-ind" id="tnPlus"><i>+</i>apertar</div></div><label class="fld">Entrada de áudio <select id="tnDev"></select></label>` });
+  pitch = new PitchListener((n) => {
+    const c = $('tnCircle'); if (!c) return;
+    if (!n) { $('tnNote').textContent = '—'; $('tnInfo').textContent = 'toque uma corda'; c.classList.remove('ok'); $('tnMinus').classList.remove('on'); $('tnPlus').classList.remove('on'); return; }
+    $('tnNote').textContent = n.name + n.octave; $('tnInfo').textContent = `${n.freq.toFixed(1)} Hz · ${n.cents > 0 ? '+' : ''}${n.cents} cents`;
+    c.classList.toggle('ok', Math.abs(n.cents) <= 5); $('tnMinus').classList.toggle('on', n.cents > 5); $('tnPlus').classList.toggle('on', n.cents < -5);
+  });
+  try {
+    const d = await pitch.devices(); $('tnDev').innerHTML = d.map((x) => `<option value="${x.deviceId}">${x.label || 'entrada'}</option>`).join('');
+    const g = d.find((x) => /usb/i.test(x.label)); if (g) $('tnDev').value = g.deviceId;
+    $('tnDev').onchange = () => pitch?.start($('tnDev').value).catch((e) => ($('tnInfo').textContent = e.message));
+    await pitch.start($('tnDev').value);
+  } catch (e) { if ($('tnInfo')) $('tnInfo').textContent = 'Sem acesso ao áudio: ' + e.message; }
+}
+function stopTuner() { pitch?.stop(); pitch = null; fsm.tunerActive = false; }
+$('dTuner').onclick = openTuner;
+
+// ---------- Dashboard: acesso rapido (somente consulta) ----------
+const PRESET_LABELS = [['type', 'Tipo (amp)'], ['gain', 'Ganho'], ['tone', 'Tom'], ['reverb', 'Reverb'], ['feedback', 'Feedback do delay'], ['volume', 'Volume'], ['time', 'Tempo do delay'], ['mix', 'Mix do delay'], ['modulation', 'Modulação'], ['cabinet', 'Cabinet (IR)']];
+const kv = (rows) => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
+function renderDash() {
+  const presets = lastRead ? decodePresetBank(lastRead.bank) : null;
+  $('dPresets').innerHTML = ['A', 'B', 'C'].map((l, i) => `<button class="qbtn big3" data-i="${i}"><small>Preset</small><b>${l}</b><span>${presets ? `amp ${presets[i].type} · ganho ${presets[i].gain} · cab ${presets[i].cabinet}` : 'leia a pedaleira'}</span></button>`).join('');
+  $('dPresets').querySelectorAll('.qbtn').forEach((b) => (b.onclick = () => {
+    const i = +b.dataset.i; if (!presets) return openModal({ title: 'Preset ' + 'ABC'[i], body: '<p class="muted">Conecte e leia a pedaleira (aba Conexão) para ver os valores.</p>', actions: [{ label: 'Fechar' }] });
+    openModal({ title: 'Preset ' + 'ABC'[i], body: kv(PRESET_LABELS.map(([k, t]) => [t, presets[i][k]])) + '<p class="muted">Somente consulta. Para editar use a aba Pedaleira.</p>', actions: [{ label: 'Fechar', primary: true }] });
+  }));
+  const prof = store.get(profileId);
+  $('dSlots').innerHTML = !prof ? '' : PAGES.map((pg) => `<div class="qcol"><h4>${pg.gesture}</h4>${pg.slots.map((n, i) => { const sl = prof.slots[n - 1]; return `<button class="qbtn" data-n="${n}"><small>${pg.gesture} · ${'ABC'[i]}</small><b>${sl.name}</b><span>slot ${n} · ${sl.category}</span></button>`; }).join('')}</div>`).join('');
+  $('dSlots').querySelectorAll('.qbtn').forEach((b) => (b.onclick = () => {
+    const sl = store.get(profileId).slots[+b.dataset.n - 1];
+    openModal({ title: `Slot ${sl.slot} — ${sl.name}`, body: (sl.description ? `<p class="muted">${sl.description}</p>` : '') + kv([['Amp (tipo)', sl.type], ['Ganho', sl.gain], ['Tom', sl.tone], ['Modulação', sl.mod], ['Reverb', sl.reverb], ['Delay (tempo/fb/mix)', `${sl.delayTime} / ${sl.delayFb} / ${sl.delayMix}`], ['IR (cab)', sl.irSlot], ['Volume', sl.volume ?? 'do original'], ['Fidelidade', sl.fidelity == null ? 'nativo' : sl.fidelity + '%']]) + '<p class="muted">Somente consulta. Para editar use a aba Editor.</p>', actions: [{ label: 'Fechar', primary: true }] });
+  }));
+}
+// Edit / Live preset: a pedaleira muda de modo por conta propria; o dashboard so orienta e, no Edit, le e guarda uma copia.
+async function saveEditedBank() {
+  if (!link.input || !link.output || !lastRead) { toast('Conecte e leia a pedaleira primeiro (aba Conexão).', 'bad'); return; }
+  try {
+    const cur = await link.readMem(5, 0, 48, true), prev = lastRead.bank; let diff = 0; cur.forEach((b, i) => { if (b !== prev[i]) diff++; });
+    const snaps = JSON.parse(localStorage.getItem('cubebaby.snapshots.v1') || '[]'); snaps.push({ at: new Date().toISOString(), bank48: btoa(String.fromCharCode(...cur)) });
+    localStorage.setItem('cubebaby.snapshots.v1', JSON.stringify(snaps.slice(-20)));
+    lastRead.bank = Uint8Array.from(cur); link.lastBank = Uint8Array.from(cur); bankEdit = null; renderBank(); renderDash();
+    log('info', `Banco relido após edição na pedaleira (${diff} bytes diferentes) e guardado como cópia local.`); toast(diff ? `Edição salva: ${diff} bytes mudaram` : 'Lido: nada mudou desde a última leitura', 'ok');
+  } catch (e) { log('block', 'Não foi possível ler: ' + e.message); }
+}
+$('dEdit').onclick = () => openModal({ title: 'Modo EDIT PRESET', body: '<p>Coloque a pedaleira em <b>EDIT</b> e ajuste os presets direto nela (knobs).</p><p class="muted">Quando terminar, clique em <b>Salvar</b>: o dashboard lê o banco A/B/C da pedaleira e guarda uma cópia. O dashboard não altera nada na pedaleira.</p>', actions: [{ label: 'Sair' }, { label: 'Salvar', primary: true, onClick: saveEditedBank }] });
+$('dLive').onclick = () => openModal({ title: 'Modo LIVE PRESET', body: '<p>Coloque a pedaleira em <b>LIVE</b> para tocar com os presets como estão.</p><p class="muted">Neste modo não há o que salvar aqui.</p>', actions: [{ label: 'Sair', primary: true }] });
