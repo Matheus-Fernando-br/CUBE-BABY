@@ -282,8 +282,11 @@ img,svg{max-width:100%}
   main{padding-bottom:76px}
   .seg button{padding:6px 11px;font-size:12px}
   .brand h1{font-size:14px}
-  .stomp{min-width:0;flex:1 1 30%}
-  .stomps{width:100%;display:flex;gap:8px}
+  .stomp{width:84px;height:84px;flex:0 0 auto}
+  .stomp b{font-size:18px}
+  .side .logo,.side .grow{display:none}
+  .stomps{justify-content:center}
+  .stomps{width:100%;display:flex;gap:8px;justify-content:center}
   .vsep{display:none}
   #dSlots,.qgrid{grid-template-columns:1fr!important}
   .modal-card{width:94vw;padding:18px}
