@@ -1,6 +1,7 @@
 import { MidiLink } from './midi.js';
 import { FootswitchFSM, MODES, GESTURE_SLOT } from './fsm.js';
 import { ProfileStore } from './store.js';
+import { LevelMeter, fmtDb } from './meter.js';
 import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
 import { buildBankForPage, pageOfSlot, PAGES } from './modified.js';
 import { parseWav, validateIr, convertIr } from './ir.js';
@@ -48,8 +49,20 @@ document.querySelectorAll('.fsw').forEach((b) => {
   const up = () => fsm.release(k, performance.now());
   b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointerleave', () => fsm.sw[k].down && up());
 });
+// Animacao de troca de modo (simulacao no dashboard): varredura A->B->C e carregador piscando 2x (verde = Modificado, vermelho = Original)
+let ledAnim = 0, lastShownMode = fsm.mode;
+async function playModeChange(toMod) {
+  const id = ++ledAnim, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), L = [...document.querySelectorAll('#pedalviz .led[data-l]')], ch = $('ledCharge');
+  const cls = toMod ? 'g' : 'r'; ch.className = 'led charge';
+  for (let rep = 0; rep < 2; rep++) {
+    for (const l of L) { if (id !== ledAnim) return; l.classList.add('on'); await sleep(70); l.classList.remove('on'); }
+    ch.classList.add(cls); await sleep(110); ch.classList.remove(cls); await sleep(80);
+  }
+  if (id === ledAnim) ch.className = 'led charge';
+}
 function renderMode() {
   const m = fsm.mode === MODES.MODIFICADO;
+  if (fsm.mode !== lastShownMode) { lastShownMode = fsm.mode; playModeChange(m); }
   document.body.dataset.mode = fsm.mode; $('modeName').textContent = m ? 'Modificado' : 'Original';
   $('slotHint').textContent = m ? 'Toque = página 1 (slots 1-3) · Duplo = página 2 (4-6) · Longo = página 3 (7-9). A+B longo volta ao Original; B+C longo = afinador.' : 'Comportamento de fábrica preservado. A+B longo entra em Modificado (no firmware real o A+B longo é o Bluetooth, que fica sempre ligado).';
   renderSlots(); renderPageBar(); renderPedalState();
@@ -240,6 +253,7 @@ $('pDup').onclick = () => { profileId = store.duplicate(profileId).id; renderPro
 $('pRen').onclick = () => { const n = prompt('Novo nome', store.get(profileId).name); if (n) { store.rename(profileId, n); renderProfiles(); } };
 $('pUp').onclick = () => { store.move(profileId, -1); renderProfiles(); }; $('pDown').onclick = () => { store.move(profileId, 1); renderProfiles(); };
 $('pDel').onclick = () => { if (store.profiles.length > 1 && confirm('Excluir perfil local?')) { store.remove(profileId); profileId = store.profiles[0].id; renderProfiles(); } };
+$('pApprox').onclick = () => { profileId = store.createApprox().id; renderProfiles(); log('info', 'Perfil de aproximações criado (efeitos não nativos têm fidelidade baixa; veja a descrição de cada slot).'); toast('Perfil de aproximações criado', 'ok'); };
 $('pExp').onclick = () => dl('cubebaby-perfis.json', store.exportJson());
 $('pImp').onchange = async (e) => { try { store.importJson(await e.target.files[0].text()); renderProfiles(); } catch (err) { log('block', err.message); } };
 
@@ -280,3 +294,30 @@ function dl(name, data, type = 'application/json') { const a = document.createEl
 $('logClear').onclick = () => { $('log').innerHTML = ''; logLines.length = 0; };
 $('logExp').onclick = () => dl('cubebaby-log.txt', logLines.join('\n'), 'text/plain');
 renderMode(); renderProfiles(); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');
+
+// ---------- Medidor de nivel (audio USB) ----------
+const meter = new LevelMeter(({ rmsDb, peakDb }) => {
+  const pct = (d) => Math.max(0, Math.min(100, ((Number.isFinite(d) ? d : -60) + 60) / 60 * 100));
+  $('mBar').style.width = pct(rmsDb) + '%'; $('mPeak').style.left = pct(peakDb) + '%'; $('mText').textContent = `média ${fmtDb(rmsDb)} · pico ${fmtDb(peakDb)}`;
+});
+const meterLog = []; // {slot,name,rmsDb,peakDb}
+function renderMeterTable() {
+  const p = store.get(profileId); if (!p) return;
+  $('mTable').innerHTML = meterLog.length ? meterLog.map((m) => `<div class="mrow"><em>${m.slot}</em><span>${m.name}</span><span>${fmtDb(m.rmsDb)}</span><span>${fmtDb(m.peakDb)}</span><div class="mb"><i style="width:${Math.max(0, Math.min(100, (m.rmsDb + 60) / 60 * 100))}%"></i></div></div>`).join('') : '<p class="muted">Nenhuma medição ainda.</p>';
+}
+$('mStart').onclick = async () => {
+  try {
+    if (meter.running) { meter.stop(); $('mStart').textContent = 'Ligar medidor'; $('mMeasure').disabled = true; $('mText').textContent = 'desligado'; return; }
+    if (!$('mDev').options.length) { const d = await meter.devices(); $('mDev').innerHTML = d.map((x) => `<option value="${x.deviceId}">${x.label || 'entrada'}</option>`).join(''); const g = d.find((x) => /usb/i.test(x.label)); if (g) $('mDev').value = g.deviceId; }
+    await meter.start($('mDev').value); $('mStart').textContent = 'Desligar medidor'; $('mMeasure').disabled = false;
+  } catch (e) { log('block', 'Medidor: ' + e.message); }
+};
+$('mMeasure').onclick = async () => {
+  $('mMeasure').disabled = true; $('mText').textContent = 'medindo 5 s… toque uma nota constante';
+  const r = await meter.measure(5000), s = store.get(profileId).slots[selSlot - 1];
+  const i = meterLog.findIndex((m) => m.slot === s.slot); const row = { slot: s.slot, name: s.name, rmsDb: r.rmsDb, peakDb: r.peakDb };
+  if (i >= 0) meterLog[i] = row; else meterLog.push(row);
+  store.updateSlot(profileId, selSlot, { measure: { rmsDb: r.rmsDb, peakDb: r.peakDb, at: r.at } });
+  renderMeterTable(); $('mMeasure').disabled = false; log('info', `Medido slot ${s.slot}: média ${fmtDb(r.rmsDb)}, pico ${fmtDb(r.peakDb)}`);
+};
+renderMeterTable();

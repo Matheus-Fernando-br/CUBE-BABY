@@ -157,3 +157,18 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{padding:7px 8px
   .card{padding:14px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* LEDs da pedaleira (simulacao no dashboard) */
+.pedalviz{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:99px;background:var(--surface);border:1px solid var(--line)}
+.led{width:9px;height:9px;border-radius:50%;background:var(--line2);transition:background .12s,box-shadow .12s}
+.led.on{background:var(--acc);box-shadow:0 0 10px var(--acc)}
+.pedalviz .sep{width:1px;height:12px;background:var(--line2);margin:0 4px}
+.led.charge.g{background:#4ade80;box-shadow:0 0 12px #4ade80}.led.charge.r{background:#ff5d5d;box-shadow:0 0 12px #ff5d5d}
+/* medidor */
+.meter{display:flex;align-items:center;gap:12px;margin:10px 0}
+.bar{position:relative;flex:1;height:12px;border-radius:99px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--ok),var(--warn) 75%,var(--bad));border-radius:99px;transition:width .08s linear}
+.bar b{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);left:0;transition:left .08s linear}
+.mrow{display:grid;grid-template-columns:22px 1.4fr 1fr 1fr 2fr;gap:8px;align-items:center;font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--line)}
+.mrow .mb{height:6px;border-radius:6px;background:var(--bg);overflow:hidden}.mrow .mb i{display:block;height:100%;background:var(--acc);border-radius:6px;transition:width .4s var(--ease)}
+.fid{display:inline-block;margin-left:6px;font-size:10.5px;color:var(--mod);background:var(--mod-soft);padding:1px 7px;border-radius:99px}

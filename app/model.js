@@ -54,6 +54,7 @@ export function newSlot(i = 1) {
     type: 1, gain: 3, tone: 8, mod: 8, delayTime: 0, delayFb: 0, delayMix: 0, reverb: 0,
     irSlot: 0 /* 0 = IR desligado */, volume: null /* null = manter o volume original do preset */,
     reservedEffect: null, // ex.: 'octaver' (nao nativo) -> aviso
+    fidelity: null /* 0..100: quao proxima do efeito real; null = nativo/nao se aplica */, measure: null /* {rmsDb, peakDb, at} */,
   };
 }
 
@@ -84,4 +85,20 @@ export const EXAMPLE_PRESETS = [
   { name: 'Lead completo', category: 'lead', type: 7, gain: 6, tone: 10, mod: 8, delayTime: 9, delayFb: 45, delayMix: 45, reverb: 5, irSlot: 2 },
   { name: 'Rock crunch', category: 'rock', type: 4, gain: 5, tone: 9, reverb: 3, irSlot: 1 },
   { name: 'Texturas psicodélicas', category: 'ambiente', type: 2, gain: 3, tone: 7, mod: 14, delayTime: 20, delayFb: 80, delayMix: 65, reverb: 11 },
+];
+
+// Nomes dos 9 preamps (fonte: listagem de varejo). A ORDEM em relacao ao indice 0..8 NAO esta confirmada: ajuste ouvindo.
+export const PREAMP_NAMES = ['US Gold 50 B', 'UK Gold Clean', 'Cali MK3 Clean', 'Power-Zone Dist', 'Power-Zone Clean', 'US Gold 100 Clean', 'Cali JP A', 'Cali JP B', 'Gas Station Clean'];
+
+// Aproximacoes dos efeitos que o DSP NAO tem. "fidelity" e honesta: 0 = nada a ver, 100 = nativo.
+export const APPROX_SLOTS = [
+  { name: 'Fuzz (aprox.)', category: 'aproximação', reservedEffect: 'fuzz', fidelity: 55, type: 3, gain: 7, tone: 7, mod: 8, reverb: 2, color: '#ff8a65', description: 'Preamp de alto ganho com ganho no máximo. Não é fuzz de verdade (sem a compressão e o "gating" típicos). Ajuste o TYPE ouvindo.' },
+  { name: 'Wah parado (aprox.)', category: 'aproximação', reservedEffect: 'wah', fidelity: 20, type: 2, gain: 4, tone: 13, mod: 8, reverb: 3, color: '#ffd54f', description: 'TONE alto simula um wah "travado" na posição aberta. Não existe varredura com pedal.' },
+  { name: 'Compressor (aprox.)', category: 'aproximação', reservedEffect: 'compressor', fidelity: 25, type: 1, gain: 3, tone: 9, mod: 8, reverb: 2, color: '#81c784', description: 'Ganho baixo/médio no preamp comprime levemente. Não há compressor ou limitador.' },
+  { name: 'Noise gate (nenhum)', category: 'aproximação', reservedEffect: 'gate', fidelity: 5, type: 1, gain: 2, tone: 8, mod: 8, reverb: 0, irSlot: 2, color: '#90a4ae', description: 'Não existe gate. Menos ganho + IR escuro reduzem o chiado; para gate real use pedal externo.' },
+  { name: 'Flanger (aprox.)', category: 'aproximação', reservedEffect: 'flanger', fidelity: 35, type: 1, gain: 3, tone: 8, mod: 11, delayTime: 3, delayFb: 80, delayMix: 70, reverb: 2, color: '#4dd0e1', description: 'Phaser + delay curtíssimo com muito feedback imita o "jato". Resultado diferente de um flanger real.' },
+  { name: 'Tremolo (nenhum)', category: 'aproximação', reservedEffect: 'tremolo', fidelity: 10, type: 1, gain: 2, tone: 9, mod: 3, reverb: 3, color: '#ba68c8', description: 'Não existe tremolo. Chorus raso dá só um leve movimento.' },
+  { name: 'Oitavador (nenhum)', category: 'aproximação', reservedEffect: 'octaver', fidelity: 5, type: 1, gain: 5, tone: 6, mod: 8, reverb: 2, color: '#f06292', description: 'Sem oitavador no DSP. Alternativa real: pedal oitavador externo antes do IN.' },
+  { name: 'Boost limpo', category: 'nativo', fidelity: null, type: 1, gain: 6, tone: 9, mod: 8, reverb: 2, volume: 110, color: '#7aa2ff', description: 'Nativo: preamp limpo com ganho e volume altos para solos.' },
+  { name: 'Pad ambiente', category: 'nativo', fidelity: null, type: 1, gain: 2, tone: 8, mod: 11, delayTime: 18, delayFb: 70, delayMix: 60, reverb: 13, color: '#4aa3ff', description: 'Nativo: limpo com phaser, delay longo e muito reverb.' },
 ];

@@ -1,5 +1,5 @@
 // Banco local de perfis (9 slots por perfil). localStorage no navegador; storage injetavel p/ testes.
-import { newSlot, validateSlot, EXAMPLE_PRESETS, migrateLegacySlot } from './model.js';
+import { newSlot, validateSlot, EXAMPLE_PRESETS, migrateLegacySlot, APPROX_SLOTS } from './model.js';
 
 const KEY = 'cubebaby.profiles.v1';
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -23,6 +23,11 @@ export class ProfileStore {
     const p = { id: uid(), name: 'Exemplo — 9 timbres', scale: 'native', slots, createdAt: Date.now() };
     if (persist) { this.profiles.push(p); this.save(); }
     return p;
+  }
+  createApprox() {
+    const slots = Array.from({ length: 9 }, (_, i) => ({ ...newSlot(i + 1), ...APPROX_SLOTS[i], slot: i + 1 }));
+    const p = { id: uid(), name: 'Aproximações (efeitos não nativos)', scale: 'native', slots, createdAt: Date.now() };
+    this.profiles.push(p); this.save(); return p;
   }
   create(name) { const p = { id: uid(), name, scale: 'native', slots: Array.from({ length: 9 }, (_, i) => newSlot(i + 1)), createdAt: Date.now() }; this.profiles.push(p); this.save(); return p; }
   get(id) { return this.profiles.find((p) => p.id === id); }
