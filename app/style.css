@@ -172,3 +172,9 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{padding:7px 8px
 .mrow{display:grid;grid-template-columns:22px 1.4fr 1fr 1fr 2fr;gap:8px;align-items:center;font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--line)}
 .mrow .mb{height:6px;border-radius:6px;background:var(--bg);overflow:hidden}.mrow .mb i{display:block;height:100%;background:var(--acc);border-radius:6px;transition:width .4s var(--ease)}
 .fid{display:inline-block;margin-left:6px;font-size:10.5px;color:var(--mod);background:var(--mod-soft);padding:1px 7px;border-radius:99px}
+
+/* Telas diferentes por modo */
+body[data-mode="MODIFICADO"] [data-only="ORIGINAL"], body[data-mode="ORIGINAL"] [data-only="MODIFICADO"]{display:none!important}
+.modebanner{display:flex;gap:24px;align-items:flex-start;justify-content:space-between;border-color:var(--acc);background:linear-gradient(135deg,var(--surface),var(--surface2,var(--surface)));transition:border-color .3s}
+.modebanner b{font-size:15px}.modebanner ol{margin:0;padding-left:18px;font-size:13px;color:var(--muted,#9aa);display:grid;gap:4px;min-width:260px}
+@media(max-width:720px){.modebanner{flex-direction:column}}

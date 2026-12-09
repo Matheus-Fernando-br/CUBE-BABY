@@ -62,6 +62,10 @@ async function playModeChange(toMod) {
 }
 function renderMode() {
   const m = fsm.mode === MODES.MODIFICADO;
+  $('mbTitle').textContent = m ? 'Modo MODIFICADO — 9 slots em 3 páginas' : 'Modo ORIGINAL — os 3 presets de fábrica A/B/C';
+  $('mbText').textContent = m ? 'Cada página grava 3 slots nos presets A/B/C da pedaleira; os pedais físicos escolhem entre os 3 carregados. Seus presets originais ficam guardados e voltam ao trocar para Original.' : 'Aqui você mexe direto nos 3 presets reais da pedaleira, como no software oficial. Nada de 9 slots neste modo.';
+  $('mbSteps').innerHTML = (m ? ['Aba Slots: escolha a página (1, 2 ou 3) e clique em Carregar página', 'Aba Editor: ajuste o som de cada slot', 'Aba IR: troque o gabinete (opcional)', 'Para voltar ao normal: botão Original lá em cima'] : ['Aba Pedaleira: Detectar portas → Ler da pedaleira → Salvar backup', 'Desligue "Somente leitura"', 'Edite os presets A/B/C e clique em Gravar', 'Aba IR: troque o gabinete (opcional)']).map((x) => `<li>${x}</li>`).join('');
+  const act = document.querySelector('#tabs button.on'); if (act?.dataset.only && act.dataset.only !== fsm.mode) document.querySelector('#tabs button[data-v="conn"]').click();
   if (fsm.mode !== lastShownMode) { lastShownMode = fsm.mode; playModeChange(m); }
   document.body.dataset.mode = fsm.mode; $('modeName').textContent = m ? 'Modificado' : 'Original';
   $('slotHint').textContent = m ? 'Toque = página 1 (slots 1-3) · Duplo = página 2 (4-6) · Longo = página 3 (7-9). A+B longo volta ao Original; B+C longo = afinador.' : 'Comportamento de fábrica preservado. A+B longo entra em Modificado (no firmware real o A+B longo é o Bluetooth, que fica sempre ligado).';
@@ -137,6 +141,9 @@ $('btnConnect').onclick = async () => {
     const guess = ports.find((p) => p.dir === 'in' && /SINCO|cube/i.test(p.name));
     if (guess) { $('selIn').value = guess.id; link.listen(guess.id); link.signatureSeen = /SINCO[-\s]?CubeBaby/i.test(guess.name); log('info', 'porta candidata: ' + guess.name); }
     const og = ports.find((p) => p.dir === 'out' && /SINCO|cube/i.test(p.name)); if (og) { $('selOut').value = og.id; link.selectOutput(og.id); }
+    // Windows mostra a porta so como "USB-Midi": liga a primeira entrada/saida listada (a leitura pede confirmacao)
+    if (!guess && $('selIn').value) { link.listen($('selIn').value); log('info', 'entrada ligada: ' + $('selIn').selectedOptions[0].text); }
+    if (!og && $('selOut').value) { link.selectOutput($('selOut').value); log('info', 'saída ligada: ' + $('selOut').selectedOptions[0].text); }
   } catch (e) { log('block', e.message); }
   refreshGate();
 };

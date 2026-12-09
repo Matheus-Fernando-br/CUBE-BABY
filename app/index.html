@@ -32,14 +32,18 @@
 
 <nav class="tabs" id="tabs">
   <button data-v="conn" class="on">Pedaleira</button>
-  <button data-v="play">Slots</button>
-  <button data-v="editor">Editor</button>
+  <button data-v="play" data-only="MODIFICADO">Slots</button>
+  <button data-v="editor" data-only="MODIFICADO">Editor</button>
   <button data-v="ir">IR</button>
   <button data-v="logsec">Log</button>
   <span class="ink"></span>
 </nav>
 
 <main>
+<div class="card modebanner" id="modeBanner">
+  <div><b id="mbTitle"></b><p id="mbText" class="muted"></p></div>
+  <ol id="mbSteps"></ol>
+</div>
 
 <!-- ============ PEDALEIRA ============ -->
 <section id="conn" class="view on">
@@ -63,7 +67,7 @@
     <pre id="readOut" class="out">Leitura ainda não feita.</pre>
   </div>
 
-  <div class="card" id="bank">
+  <div class="card" id="bank" data-only="ORIGINAL">
     <h2>Presets A / B / C</h2>
     <p class="muted">Leia, salve o backup, desligue <i>Somente leitura</i> e edite. Gravar pede confirmação e confere por leitura de volta.</p>
     <div id="bankForm" class="bankform muted">Leia a pedaleira para carregar os valores.</div>
