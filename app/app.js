@@ -49,7 +49,7 @@ const fsm = new FootswitchFSM({}, (ev) => {
   if (ev.type === 'tuner') (ev.active ? openTuner() : closeModal());
   if (ev.type === 'tap') renderTap(tapper.tap(performance.now()));
   if (ev.type === 'tap-mode') { tapper.reset(); toast(ev.active ? 'Tap tempo LIGADO: toque em C para marcar o delay' : 'Tap tempo desligado', 'ok'); }
-  if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); renderPageBar(); if (fsm.mode === MODES.MODIFICADO) pageSelected(pageOfSlot(ev.slot)); }
+  if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); renderPageBar(); if (fsm.mode === MODES.MODIFICADO) { if (engineOn) engineSlot(ev); else pageSelected(pageOfSlot(ev.slot)); } }
 });
 setInterval(() => fsm.tick(performance.now()), 10);
 const applyTiming = () => { fsm.t.debounceMs = +$('tDeb').value; fsm.t.doubleMs = +$('tDbl').value; fsm.t.longMs = +$('tLong').value; };
@@ -104,26 +104,79 @@ function pageSelected(page) {
   if ($('autoApply').checked && lastRead) { if (writing) { pendingPage = page; return; } loadPage(page, true); }
   else if (lastRead) toast(`Página ${page} selecionada. Clique em "Carregar página na pedaleira".`);
 }
+// Modificado NAO grava na flash: o banco A/B/C da pagina vai so para a RAM da pedaleira. Ao desligar, volta o banco de fabrica.
+async function ramBank(bank, page) {
+  await link.setRamBank(bank); loadedPage = page; renderPageBar(); renderPedalState();
+  if (!engineOn && live && live.preset <= 2 && live.mode === 1) { // reaplica o preset ativo com o banco novo
+    const p = live.preset; busy++; try { await link.setLive('preset', 0xff); live = await link.setLive('preset', p); markLive(); } finally { busy--; }
+  }
+}
 async function loadPage(page, auto = false) {
   const o = getOriginal();
   if (!o) { toast('Leia a pedaleira antes: o banco original é guardado na leitura.', 'bad'); return false; }
+  if (!pedalReady()) return false;
   let bank; try { bank = buildBankForPage(store.get(profileId), page, o.bank); } catch (e) { log('block', e.message); return false; }
   writing = true;
-  const ok = await commitBank(bank, `Carregar página ${page} (slots ${PAGES[page - 1].slots.join(', ')}) em A/B/C`, { page, skipConfirm: auto });
+  try {
+    await withProgress('Carregando página ' + page, 3, async (say) => { say('enviando os slots à pedaleira (só RAM)'); await ramBank(bank, page); }, 'Página ' + page + ' ativa na pedaleira');
+    log('info', `Página ${page} carregada só na RAM (flash intacta; ao desligar volta o original).`);
+  } catch (e) { log('block', 'Falha ao carregar página: ' + e.message); writing = false; return false; }
   writing = false;
   if (pendingPage && pendingPage !== page) { const n = pendingPage; pendingPage = null; loadPage(n, true); } else pendingPage = null;
-  return ok;
+  return true;
 }
 async function restoreOriginal() {
   const o = getOriginal(); if (!o) { toast('Não há banco original guardado. Use Restaurar backup.', 'bad'); return false; }
-  return commitBank(o.bank, 'Voltar ao banco ORIGINAL da pedaleira', { page: null, keepOriginal: true });
+  if (!pedalReady()) return false;
+  try { await withProgress('Voltando ao original', 3, async (say) => { say('restaurando A/B/C na RAM'); await ramBank(o.bank, null); }, 'Pedaleira no modo ORIGINAL'); return true; }
+  catch (e) { log('block', 'Falha ao restaurar: ' + e.message); return false; }
 }
+// ---- Controle pelos pedais (Modificado): o site le os footswitches e troca de pagina/slot ----
+let engineOn = false;
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+async function engineLoop() {
+  let n = 0;
+  while (engineOn) {
+    if (busy || link.waiter) { await sleepMs(30); continue; }
+    try {
+      busy++; const fs = await link.readFs(); const now = performance.now();
+      for (const k of ['A', 'B', 'C']) { if (fs[k] && !fsm.sw[k].down) fsm.press(k, now); else if (!fs[k] && fsm.sw[k].down) fsm.release(k, now); }
+      if (++n % 12 === 0) { live = await link.readLive(true); markLive(); }
+    } catch { /* falha momentanea */ } finally { busy--; }
+    await sleepMs(35);
+  }
+}
+async function engineSlot(ev) {
+  const page = pageOfSlot(ev.slot), o = getOriginal(); if (!o) return;
+  busy++;
+  try {
+    const needLoad = loadedPage !== page;
+    if (needLoad) await ramBank(buildBankForPage(store.get(profileId), page, o.bank), page);
+    if (ev.gesture !== 'single' || needLoad) { live = await link.setLive('preset', 'ABC'.indexOf(ev.key)); markLive(); }
+    log('info', `Slot ${ev.slot} (${store.get(profileId).slots[ev.slot - 1].name}) ativo.`);
+  } catch (e) { log('block', 'Falha ao trocar de slot: ' + e.message); } finally { busy--; }
+}
+async function setEngine(on) {
+  if (on === engineOn) return;
+  if (on) {
+    if (!pedalReady()) return; if (!getOriginal()) return toast('Leia a pedaleira antes (Configuração › Conexão).', 'bad');
+    fsm.mode = MODES.MODIFICADO; renderMode();
+    try { await withProgress('Ativando o modo Modificado', 5, async (say) => { busy++; try { say('modo PRESET'); await link.setLive('mode', 1); const o = getOriginal(); say('carregando a página 1 (só RAM)'); await ramBank(buildBankForPage(store.get(profileId), 1, o.bank), 1); } finally { busy--; } }, 'Modificado ativo: use os pedais'); }
+    catch (e) { log('block', 'Não foi possível ativar: ' + e.message); return; }
+    engineOn = true; engineLoop();
+  } else {
+    engineOn = false; await sleepMs(150);
+    if (getOriginal() && pedalReady()) await restoreOriginal();
+  }
+  $('engToggle').textContent = 'Controle pelos pedais: ' + (engineOn ? 'LIGADO' : 'desligado'); $('engToggle').classList.toggle('on', engineOn);
+}
+$('engToggle').onclick = () => setEngine(!engineOn);
 async function syncPedalToMode(force = false) {
   if (!lastRead) return;
   if (fsm.mode === MODES.MODIFICADO) { if (loadedPage !== pageOfSlot(selSlot)) await loadPage(pageOfSlot(selSlot)); }
   else if (loadedPage || force) { if (loadedPage) await restoreOriginal(); }
 }
-function setMode(m) { if (fsm.mode === m) return; fsm.mode = m; log('info', 'modo ' + m); renderMode(); return syncPedalToMode(); }
+function setMode(m) { if (fsm.mode === m) return; if (m === MODES.ORIGINAL && engineOn) setEngine(false); fsm.mode = m; log('info', 'modo ' + m); renderMode(); return syncPedalToMode(); }
 $('btnLoadPage').onclick = () => loadPage(pageOfSlot(selSlot));
 
 // ---------- MIDI ----------
@@ -436,13 +489,13 @@ $('tapBtn').onclick = () => renderTap(tapper.tap(performance.now()));
 // ---------- Dashboard: acesso rapido ----------
 const PRESET_LABELS = [['type', 'Tipo (amp)'], ['gain', 'Ganho'], ['tone', 'Tom'], ['reverb', 'Reverb'], ['feedback', 'Feedback do delay'], ['volume', 'Volume'], ['time', 'Tempo do delay'], ['mix', 'Mix do delay'], ['modulation', 'Modulação'], ['cabinet', 'Cabinet (IR)']];
 const kv = (rows) => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
-let live = null, busy = 0, prevMode = 1;
+let live = null, busy = 0, prevMode = 1, lastPreset = 0;
 const pedalReady = () => { if (!link.input || !link.output) { toast('Conecte a pedaleira (Configuração › Conexão).', 'bad'); return false; } return true; };
-function markLive() { const md = live ? live.mode & 1 : -1; document.querySelectorAll('#dPresets .stomp').forEach((b) => b.classList.toggle('on', !!live && md === 1 && +b.dataset.i === live.preset)); $('dEdit').classList.toggle('on', md === 0); $('dLive').classList.toggle('on', md === 1); $('dTuner').classList.toggle('on', !!live && (live.mode & 0x80) !== 0); }
+function markLive() { if (live && live.preset <= 2) lastPreset = live.preset; const md = live ? live.mode & 1 : -1; document.querySelectorAll('#dPresets .stomp').forEach((b) => b.classList.toggle('on', !!live && md === 1 && +b.dataset.i === live.preset)); $('dEdit').classList.toggle('on', md === 0); $('dLive').classList.toggle('on', md === 1); $('dTuner').classList.toggle('on', !!live && (live.mode & 0x80) !== 0); }
 async function syncLive() { try { if (link.input && link.output) { live = await link.readLive(); markLive(); } } catch { /* sem pedaleira */ } }
 // Acompanha a pedaleira: footswitches fisicos mudam o preset/modo e o site reflete sozinho.
 setInterval(async () => {
-  if (busy || link.waiter || !link.signatureSeen || !link.input || !link.output || document.hidden) return;
+  if (engineOn || busy || link.waiter || !link.signatureSeen || !link.input || !link.output || document.hidden) return;
   busy++;
   try {
     const st = await link.readLive(true); const was = live; live = st; markLive();
@@ -497,7 +550,7 @@ async function storeToSlot(s) {
 }
 $('dEdit').onclick = async () => { if (!pedalReady()) return; if (await enterEditNow()) openEditModal(); };
 async function enterEditNow() { try { const p = live?.preset ?? 0; live = await withProgress('Entrando em EDIT', 3, async (say) => { say('copiando preset ' + 'ABC'[p]); busy++; try { return await link.enterEdit(p); } finally { busy--; } }, 'Pedaleira em modo EDIT'); markLive(); return true; } catch (e) { log('block', 'Falha ao entrar em EDIT: ' + e.message); return false; } }
-$('dLive').onclick = async () => { if (!pedalReady()) return; try { live = await withProgress('Modo LIVE PRESET', 2, async (say) => { say('enviando à pedaleira'); busy++; try { return await link.setLive('mode', 1); } finally { busy--; } }, 'Pedaleira em LIVE PRESET (A/B/C)'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } };
+$('dLive').onclick = async () => { if (!pedalReady()) return; try { live = await withProgress('Modo LIVE PRESET', 2, async (say) => { say('enviando à pedaleira'); busy++; try { let st = await link.setLive('mode', 1); if (st.preset > 2) st = await link.setLive('preset', lastPreset); return st; } finally { busy--; } }, 'Pedaleira em LIVE PRESET (A/B/C)'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } };
 
 $('selOut').addEventListener('change', () => setTimeout(syncLive, 400));
 renderMode(); renderProfiles(); renderFxLib(); renderFxForm(); renderFxTable(); renderTap(null); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');

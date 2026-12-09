@@ -265,3 +265,29 @@ body[data-page="dash"] #dash{display:grid}
 .prog .bar{height:12px;border-radius:8px;background:var(--line);overflow:hidden}.prog .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),#4ade80);transition:width .3s}
 .prog p{margin:12px 0 0}.prog .done{color:#4ade80;font-weight:700}.prog .fail{color:#f87171;font-weight:700}
 .stomp.on{box-shadow:0 0 0 2px var(--acc),0 0 18px var(--acc)}
+
+/* ---------- responsivo (celular/tablet) ---------- */
+html,body{max-width:100%;overflow-x:hidden}
+img,svg{max-width:100%}
+.stomprow{flex-wrap:wrap;justify-content:center}
+@media(max-width:900px){
+  .top{gap:10px}.status{flex-wrap:wrap;gap:8px}.pedalviz{display:none}
+  main{padding-left:12px;padding-right:12px}
+  .grid2,.cols2,.cols3{grid-template-columns:1fr!important}
+  #tabs{overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch}#tabs button{white-space:nowrap}
+}
+@media(max-width:600px){
+  .shell{grid-template-columns:1fr!important;grid-template-rows:auto 1fr}
+  .side{position:fixed;bottom:0;left:0;right:0;top:auto;height:56px;width:100%;flex-direction:row;justify-content:center;gap:24px;z-index:30;border-top:1px solid var(--line);border-right:0;background:var(--surface)}
+  main{padding-bottom:76px}
+  .seg button{padding:6px 11px;font-size:12px}
+  .brand h1{font-size:14px}
+  .stomp{min-width:0;flex:1 1 30%}
+  .stomps{width:100%;display:flex;gap:8px}
+  .vsep{display:none}
+  #dSlots,.qgrid{grid-template-columns:1fr!important}
+  .modal-card{width:94vw;padding:18px}
+  table{display:block;overflow-x:auto}
+  .row{flex-wrap:wrap}
+  input,select,button{min-height:40px}
+}

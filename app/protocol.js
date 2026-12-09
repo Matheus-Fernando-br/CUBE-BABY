@@ -94,6 +94,11 @@ export function classifyOutgoing(sysex) {
     if (len === 1 && addr === liveOff(LIVE.PRESET) && (v <= 2 || v === 0xff)) return { kind: 'write-live', field: 'preset', value: v };
     if (len === 1 && addr === liveOff(LIVE.MODE) && [0, 1, 0x80, 0x81].includes(v)) return { kind: 'write-live', field: 'mode', value: v };
   }
+  // Banco A/B/C so na RAM (endereco com bit 31): nao grava na flash; ao desligar a pedaleira volta o banco de fabrica.
+  if (p.type === MSG.WRITE && p.content.length === 8 + 48 && p.content[0] === 5) {
+    const addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8)), d = p.content.slice(8);
+    if (addr === 0x80000000 && len === 48 && validateBank(d).ok) return { kind: 'write-live-bank', data: d };
+  }
   // Estrutura LIVE (13 bytes de preset) em RAM: usada pelo modo EDIT (copia do preset atual para os "knobs").
   if (p.type === MSG.WRITE && p.content.length === 8 + 13 && p.content[0] === LIVE.MEM) {
     const addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8)), d = p.content.slice(8);
@@ -102,7 +107,7 @@ export function classifyOutgoing(sysex) {
   return { kind: 'write-or-unknown', type: p.type };
 }
 // Enderecos da RAM nesta unidade (MB V13 / fw A): preset ativo 0x80CA52, modo 0x80CA53 (0=LIVE, 1=PRESET). Leitura/escrita mem 4: offset = endereco - 0x834660.
-export const LIVE = { MEM: 4, BASE: 0x834660, PRESET: 0x80CA52, MODE: 0x80CA53, STRUCT: 0x80CAB4, APPLIED: 0x80CA54 };
+export const LIVE = { MEM: 4, BASE: 0x834660, PRESET: 0x80CA52, MODE: 0x80CA53, STRUCT: 0x80CAB4, APPLIED: 0x80CA54, FS: 0x80CB2A };
 export const liveOff = (a) => (a - LIVE.BASE) >>> 0;
 export const irSlotAddr = (k) => MEM.IR_ADDR + k * MEM.IR_SECTOR;
 

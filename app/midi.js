@@ -89,6 +89,21 @@ export class MidiLink {
     if (src.some((b, i) => b !== back[i])) throw new Error('a estrutura LIVE nao confirmou a copia');
     return this.setLive('mode', 0);
   }
+  // Banco A/B/C so na RAM (nao grava na flash). Confere por leitura de volta.
+  async setRamBank(bank) {
+    const data = Array.from(bank);
+    const ack = await this.request(writeMemory(MEM.PRESETS_TYPE, 0x80000000, data), true, 2500);
+    if (ack.kind !== 'ack') throw new Error('resposta inesperada: ' + ack.kind);
+    await sleep(120);
+    const back = await this.readMem(MEM.PRESETS_TYPE, 0, 48, true);
+    if (data.some((b, i) => b !== back[i])) throw new Error('banco em RAM nao confirmou');
+    return true;
+  }
+  // Estado cru dos 3 footswitches (6 bytes a partir de 0x80CB2A): B=[0,1] A=[2,3] C=[4,5]; par != 0 = pressionado.
+  async readFs() {
+    const d = await this.readMem(LIVE.MEM, liveOff(LIVE.FS), 6, true);
+    return { B: !!(d[0] | d[1]), A: !!(d[2] | d[3]), C: !!(d[4] | d[5]) };
+  }
   async readAll(confirmed, onProgress = () => {}) {
     const nv = await this.request(requestNameVersion(), confirmed);
     this.signatureSeen = SIGNATURE.test(nv.name);
