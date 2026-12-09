@@ -22,6 +22,7 @@
     <span class="led" data-l="A"></span><span class="led" data-l="B"></span><span class="led" data-l="C"></span><span class="sep"></span><span class="led charge" id="ledCharge"></span>
   </div>
   <div class="status">
+    <div class="seg" id="modeSeg" role="tablist" aria-label="Modo"><span class="thumb"></span><button data-m="ORIGINAL" role="tab">Original</button><button data-m="MODIFICADO" role="tab">Modificado</button></div>
     <span id="connBadge" class="pill off">desconectada</span>
     <label class="switch" title="Com o interruptor ligado nada é gravado na pedaleira">
       <input type="checkbox" id="readOnly" checked><span class="track"></span><span class="lbl">Somente leitura</span>
@@ -33,7 +34,6 @@
 <!-- ============ DASHBOARD ============ -->
 <section id="dash" class="dashpage">
   <div class="card modebanner" id="modeBanner">
-    <div class="seg" id="modeSeg" role="tablist" aria-label="Modo"><span class="thumb"></span><button data-m="ORIGINAL" role="tab">Original</button><button data-m="MODIFICADO" role="tab">Modificado</button></div>
     <div class="mbtext"><b id="mbTitle"></b><p id="mbText" class="muted"></p></div>
     <ol id="mbSteps"></ol>
   </div>

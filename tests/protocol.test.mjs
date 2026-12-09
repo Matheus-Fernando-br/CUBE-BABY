@@ -43,3 +43,17 @@ test('decodePresetBank', () => {
   const bank = Array.from({ length: 48 }, (_, i) => i);
   const [a, b] = decodePresetBank(bank); assert.equal(a.gain, 1); assert.equal(b.type, 16);
 });
+
+import { classifyOutgoing as _co, writeMemory as _wm, LIVE as _L, liveOff as _lo } from '../app/protocol.js';
+import { authorizeSend as _az } from '../app/safety.js';
+test('estado ao vivo: so preset ativo (0..2), modo (0/1) e estrutura LIVE valida', () => {
+  assert.equal(_co(_wm(4, _lo(_L.PRESET), [1])).kind, 'write-live');
+  assert.equal(_co(_wm(4, _lo(_L.PRESET), [3])).kind, 'write-or-unknown');
+  assert.equal(_co(_wm(4, _lo(_L.MODE), [2])).kind, 'write-or-unknown');
+  assert.equal(_co(_wm(4, _lo(_L.PRESET) + 2, [0])).kind, 'write-or-unknown');
+  assert.equal(_co(_wm(4, _lo(_L.STRUCT), [4, 2, 12, 6, 13, 100, 14, 7, 6, 7, 1, 1, 1])).kind, 'write-live-struct');
+  assert.equal(_co(_wm(4, _lo(_L.STRUCT), [99, 2, 12, 6, 13, 100, 14, 7, 6, 7, 1, 1, 1])).kind, 'write-or-unknown');
+  const f = _wm(4, _lo(_L.PRESET), [0]);
+  assert.equal(_az(f, { signatureSeen: false, userConfirmed: true }).allowed, false);
+  assert.equal(_az(f, { signatureSeen: true, userConfirmed: true }).allowed, true);
+});

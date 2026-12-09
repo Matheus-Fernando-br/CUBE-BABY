@@ -163,10 +163,10 @@ $('btnRead').onclick = async () => {
   const manual = !link.portMatches();
   if (manual && !confirm('A porta não tem o nome SINCO-CubeBaby. Confirma que é a Cube Baby (porta PC)? Serão enviados apenas comandos de LEITURA.')) return;
   try {
-    lastRead = await link.readAll(manual, (s) => log('info', 'lido: ' + s));
+    lastRead = await withProgress('Lendo a pedaleira', 25, (say) => link.readAll(manual, (s) => { log('info', 'lido: ' + s); say('lendo ' + s); }), 'Pedaleira lida com sucesso');
     const bank = decodePresetBank(lastRead.bank);
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + bank.map((p) => `${p.name}: type=${p.type} gain=${p.gain} tone=${p.tone} rev=${p.reverb} fb=${p.feedback} vol=${p.volume} time=${p.time} mix=${p.mix} mod=${p.modulation} cab=${p.cabinet} secoes(ir/delay/tone)=${p.irSection}/${p.delaySection}/${p.toneSection}`).join('\n');
-    link.backupComplete = false; bankEdit = null; detectLoaded(); renderDash(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite();
+    syncLive(); link.backupComplete = false; bankEdit = null; detectLoaded(); renderDash(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite();
     log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado. Salve o backup para liberar a gravação.'); toast('Pedaleira lida', 'ok');
   } catch (e) { log('block', 'Leitura falhou: ' + e.message); }
 };
@@ -210,7 +210,7 @@ async function commitBank(next, titulo, opts = {}) {
   if (!d.length) { log('info', 'Nada a gravar: banco igual ao da pedaleira.'); if ('page' in opts) { loadedPage = opts.page; renderPageBar(); renderPedalState(); } return true; }
   if (!opts.skipConfirm && !confirm(`${titulo}\n\nIsto GRAVA na memória permanente da pedaleira (banco A/B/C). Backup salvo: sim.\n\n${d.join('\n')}\n\nConfirmar?`)) { log('info', 'Gravação cancelada.'); return false; }
   try {
-    await link.writeBank(next, true);
+    await withProgress('Gravando na pedaleira', 4, async (say) => { say('gravando e conferindo'); await link.writeBank(next, true); }, 'Gravado e verificado');
     lastRead.bank = link.lastBank.slice(); bankEdit = null;
     if ('page' in opts) { loadedPage = opts.page; if (opts.page === null && !opts.keepOriginal) saveOriginal(next); } else { loadedPage = null; saveOriginal(next); }
     renderBank(); renderPageBar(); renderPedalState();
@@ -319,7 +319,7 @@ O setor de ROM do IR será APAGADO e regravado. Backup salvo: sim. Se a leitura 
 
 Confirmar?`)) return log('info', 'Gravação de IR cancelada.');
   $('irWrite').disabled = $('irRestore').disabled = true;
-  try { await link.writeIrRom(slot, sector, true); log('info', `IR gravado e verificado por leitura de volta no slot Cab ${slot + 1}.`); toast(`IR gravado no Cab ${slot + 1}`, 'ok'); }
+  try { await withProgress('Gravando o IR (ROM)', 15, async (say) => { say('apagando e gravando o setor'); await link.writeIrRom(slot, sector, true); }, 'IR gravado e verificado'); log('info', `IR gravado e verificado por leitura de volta no slot Cab ${slot + 1}.`); toast(`IR gravado no Cab ${slot + 1}`, 'ok'); }
   catch (e) { log('block', 'Gravação de IR falhou: ' + e.message); }
   renderIrWrite();
 }
@@ -367,6 +367,19 @@ function openModal({ title, body, actions = [], cls = '', onClose }) {
   $('modal').classList.remove('hidden');
 }
 function closeModal() { if ($('modal').classList.contains('hidden')) return; $('modal').classList.add('hidden'); const f = modalClose; modalClose = null; if (f) f(); }
+// Popup de progresso: barra + tempo estimado; ao concluir mostra o resultado e fecha sozinho.
+async function withProgress(title, estSec, fn, okMsg = 'Concluído') {
+  let txt = 'Iniciando…'; const t0 = Date.now();
+  openModal({ title, body: `<div class="prog"><div class="bar"><i id="pgBar"></i></div><p id="pgTxt" class="muted"></p></div>`, actions: [] });
+  const tick = setInterval(() => { const el = (Date.now() - t0) / 1000, left = Math.max(0, Math.ceil(estSec - el)); const b = $('pgBar'), t = $('pgTxt'); if (b) b.style.width = Math.min(95, (el / estSec) * 100) + '%'; if (t) t.textContent = `${txt} · aguarde ~${left}s`; }, 250);
+  try {
+    const r = await fn((s) => { txt = s; });
+    clearInterval(tick); if ($('pgBar')) $('pgBar').style.width = '100%'; if ($('pgTxt')) { $('pgTxt').className = 'done'; $('pgTxt').textContent = '✔ ' + okMsg; }
+    await new Promise((res) => setTimeout(res, 900)); closeModal(); return r;
+  } catch (e) {
+    clearInterval(tick); if ($('pgTxt')) { $('pgTxt').className = 'fail'; $('pgTxt').textContent = '✖ ' + e.message; } $('modalActions').innerHTML = '<button class="primary">Fechar</button>'; $('modalActions').firstChild.onclick = closeModal; throw e;
+  }
+}
 $('modalX').onclick = closeModal; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
 // ---------- Afinador (pop-up que bloqueia a tela; usa o audio USB da pedaleira) ----------
@@ -412,15 +425,22 @@ $('tapBtn').onclick = () => renderTap(tapper.tap(performance.now()));
 // ---------- Dashboard: acesso rapido ----------
 const PRESET_LABELS = [['type', 'Tipo (amp)'], ['gain', 'Ganho'], ['tone', 'Tom'], ['reverb', 'Reverb'], ['feedback', 'Feedback do delay'], ['volume', 'Volume'], ['time', 'Tempo do delay'], ['mix', 'Mix do delay'], ['modulation', 'Modulação'], ['cabinet', 'Cabinet (IR)']];
 const kv = (rows) => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
+let live = null;
+const pedalReady = () => { if (!link.input || !link.output) { toast('Conecte a pedaleira (Configuração › Conexão).', 'bad'); return false; } return true; };
+function markLive() { document.querySelectorAll('#dPresets .stomp').forEach((b) => b.classList.toggle('on', !!live && live.mode === 1 && +b.dataset.i === live.preset)); $('dEdit').classList.toggle('on', !!live && live.mode === 0); $('dLive').classList.toggle('on', !!live && live.mode === 1); }
+async function syncLive() { try { if (link.input && link.output) { live = await link.readLive(); markLive(); } } catch { /* sem pedaleira */ } }
 const NO_CMD = '<p class="muted">O site ainda <b>não consegue acionar</b> isso na pedaleira: não existe comando conhecido (troca de programa MIDI foi testada e a pedaleira ignorou). Próximo passo: capturar o que o CubeSuite oficial envia.</p>';
 function renderDash() {
   const presets = lastRead ? decodePresetBank(lastRead.bank) : null;
   $('dPresets').innerHTML = ['A', 'B', 'C'].map((l, i) => `<button class="stomp" data-i="${i}"><i></i><b>${l}</b><small>${presets ? 'amp ' + presets[i].type : 'preset'}</small></button>`).join('');
   $('dNote').textContent = presets ? '' : 'Leia a pedaleira (Configuração › Conexão) para ver os valores de cada preset.';
-  $('dPresets').querySelectorAll('.stomp').forEach((b) => (b.onclick = () => {
+  $('dPresets').querySelectorAll('.stomp').forEach((b) => (b.onclick = async () => {
     const i = +b.dataset.i;
-    openModal({ title: 'Preset ' + 'ABC'[i], body: (presets ? kv(PRESET_LABELS.map(([k, t]) => [t, presets[i][k]])) : '<p class="muted">Leia a pedaleira para ver os valores.</p>') + NO_CMD, actions: [{ label: 'Fechar', primary: true }] });
+    if (!pedalReady()) return;
+    try { const st = await withProgress('Preset ' + 'ABC'[i], 2, async (say) => { say('enviando à pedaleira'); return link.setLive('preset', i); }, 'Pedaleira no preset ' + 'ABC'[i]); live = st; markLive(); log('info', 'Preset ' + 'ABC'[i] + ' acionado na pedaleira e confirmado por leitura.'); }
+    catch (e) { log('block', 'Falha ao trocar preset: ' + e.message); }
   }));
+  markLive();
   const prof = store.get(profileId);
   $('dSlots').innerHTML = !prof ? '' : PAGES.map((pg) => `<div class="qcol"><h4>${pg.gesture}</h4>${[0, 1, 2].map((i) => { const n = pg.slots[i]; if (!n) return `<div class="qbtn static"><small>${pg.gesture} · C</small><b>Tap tempo</b><span>liga/desliga com o C longo</span></div>`; const sl = prof.slots[n - 1]; return `<button class="qbtn" data-n="${n}" style="border-left:3px solid ${sl.color}"><small>${pg.gesture} · ${'ABC'[i]}</small><b>${sl.name}</b><span>slot ${n} · ${sl.category}</span></button>`; }).join('')}</div>`).join('');
   $('dSlots').querySelectorAll('button.qbtn').forEach((b) => (b.onclick = () => {
@@ -440,7 +460,9 @@ async function saveEditedBank() {
     log('info', `Banco relido após edição na pedaleira (${diff} bytes diferentes) e guardado como cópia local.`); toast(diff ? `Edição salva: ${diff} bytes mudaram` : 'Lido: nada mudou desde a última leitura', 'ok');
   } catch (e) { log('block', 'Não foi possível ler: ' + e.message); }
 }
-$('dEdit').onclick = () => openModal({ title: 'Modo EDIT PRESET', body: NO_CMD + '<p>Coloque a pedaleira em <b>EDIT</b> e ajuste os presets direto nela (knobs).</p><p class="muted">Quando terminar, clique em <b>Salvar</b>: o dashboard lê o banco A/B/C da pedaleira e guarda uma cópia. O dashboard não altera nada na pedaleira.</p>', actions: [{ label: 'Sair' }, { label: 'Salvar', primary: true, onClick: saveEditedBank }] });
-$('dLive').onclick = () => openModal({ title: 'Modo LIVE PRESET', body: NO_CMD + '<p>Coloque a pedaleira em <b>LIVE</b> para tocar com os presets como estão.</p><p class="muted">Neste modo não há o que salvar aqui.</p>', actions: [{ label: 'Sair', primary: true }] });
+$('dEdit').onclick = async () => { if (!pedalReady()) return; if (!(await enterEditNow())) return; openModal({ title: 'Modo EDIT PRESET', body: '<p>✔ A pedaleira entrou em <b>EDIT</b>: o som do preset ativo foi copiado e os knobs passam a valer.</p><p class="muted">Ajuste na pedaleira. <b>Salvar</b> lê o banco e guarda uma cópia local; para gravar um preset, segure o footswitch dele. <b>Sair</b> volta ao modo PRESET.</p>', actions: [{ label: 'Sair e voltar ao PRESET', onClick: async () => { try { live = await link.setLive('mode', 1); markLive(); } catch (e) { log('block', e.message); } } }, { label: 'Salvar', primary: true, onClick: saveEditedBank }] }); };
+async function enterEditNow() { try { const p = live?.preset ?? 0; live = await withProgress('Entrando em EDIT', 3, async (say) => { say('copiando preset ' + 'ABC'[p]); return link.enterEdit(p); }, 'Pedaleira em modo EDIT'); markLive(); return true; } catch (e) { log('block', 'Falha ao entrar em EDIT: ' + e.message); return false; } }
+$('dLive').onclick = async () => { if (!pedalReady()) return; try { live = await withProgress('Modo LIVE PRESET', 2, async (say) => { say('enviando à pedaleira'); return link.setLive('mode', 1); }, 'Pedaleira em LIVE PRESET (A/B/C)'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } };
 
+$('selOut').addEventListener('change', () => setTimeout(syncLive, 400));
 renderMode(); renderProfiles(); renderFxLib(); renderFxForm(); renderFxTable(); renderTap(null); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');

@@ -46,6 +46,12 @@ export function authorizeSend(bytes, ctx) {
     if (!ctx.userConfirmed) return reason('falta confirmacao explicita do usuario');
     return { allowed: true, mode: 'write-bank' };
   }
+  if (c.kind === 'write-live' || c.kind === 'write-live-struct') {
+    // RAM volatil (preset ativo / modo): nao grava na flash. Exige so identidade confirmada e clique do usuario.
+    if (!ctx.signatureSeen) return reason('dispositivo nao respondeu como SINCO-CubeBaby (leia a pedaleira antes)');
+    if (!ctx.userConfirmed) return reason('falta confirmacao explicita do usuario');
+    return { allowed: true, mode: 'write-live' };
+  }
   if (c.kind === 'erase-ir' || c.kind === 'write-ir') {
     if (ctx.readOnly) return reason('modo somente leitura ativo (desmarque para gravar)');
     if (!ctx.signatureSeen) return reason('dispositivo nao respondeu como SINCO-CubeBaby (leia a pedaleira antes)');

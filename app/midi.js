@@ -1,6 +1,6 @@
 // Web MIDI (navegador Chromium/Edge, contexto seguro = localhost). Passivo por padrao.
 import { classifyPort, authorizeSend, checkIdentity, hex, SIGNATURE } from './safety.js';
-import { parseResponse, requestNameVersion, readMemory, writeMemory, eraseMemory, validateBank, irSlotAddr, MEM } from './protocol.js';
+import { parseResponse, requestNameVersion, readMemory, writeMemory, eraseMemory, validateBank, irSlotAddr, MEM, LIVE, liveOff } from './protocol.js';
 import { validateIrSector } from './ir.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -57,6 +57,35 @@ export class MidiLink {
       await new Promise((res) => setTimeout(res, 10));
     }
     return Uint8Array.from(out);
+  }
+  // Estado ao vivo da pedaleira: {preset 0..2, mode 0=LIVE 1=PRESET}.
+  async readLive() {
+    const nv = await this.request(requestNameVersion(), true); this.signatureSeen = SIGNATURE.test(nv.name);
+    const r = await this.request(readMemory(LIVE.MEM, liveOff(LIVE.PRESET), 2), true);
+    if (r.kind !== 'memory' || r.data.length !== 2) throw new Error('leitura do estado falhou');
+    return { preset: r.data[0], mode: r.data[1] };
+  }
+  // Aciona na pedaleira: field 'preset' (0..2) ou 'mode' (0/1). Confere por leitura de volta.
+  async setLive(field, value) {
+    const nv = await this.request(requestNameVersion(), true); this.signatureSeen = SIGNATURE.test(nv.name); await sleep(80);
+    const addr = liveOff(field === 'preset' ? LIVE.PRESET : LIVE.MODE);
+    const ack = await this.request(writeMemory(LIVE.MEM, addr, [value]), true, 2500);
+    if (ack.kind !== 'ack') throw new Error('resposta inesperada: ' + ack.kind);
+    await sleep(300);
+    const st = await this.readLive();
+    if (st[field] !== value) throw new Error(`a pedaleira nao confirmou (${field}=${st[field]}, esperado ${value})`);
+    return st;
+  }
+  // Modo EDIT: copia os 13 bytes do preset p (0..2) do banco para a estrutura LIVE e entra em LIVE (0). Reversivel: voltar ao modo PRESET.
+  async enterEdit(p) {
+    const bank = await this.readMem(MEM.PRESETS_TYPE, 0, 48, true), src = Array.from(bank.slice(p * 16, p * 16 + 13));
+    await this.request(requestNameVersion(), true); await sleep(80);
+    const ack = await this.request(writeMemory(LIVE.MEM, liveOff(LIVE.STRUCT), src), true, 2500);
+    if (ack.kind !== 'ack') throw new Error('resposta inesperada: ' + ack.kind);
+    await sleep(200);
+    const back = await this.readMem(LIVE.MEM, liveOff(LIVE.STRUCT), 13, true);
+    if (src.some((b, i) => b !== back[i])) throw new Error('a estrutura LIVE nao confirmou a copia');
+    return this.setLive('mode', 0);
   }
   async readAll(confirmed, onProgress = () => {}) {
     const nv = await this.request(requestNameVersion(), confirmed);

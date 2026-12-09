@@ -220,7 +220,7 @@ body[data-page="dash"] #dash{display:grid}
 @media(max-width:720px){.shell{grid-template-columns:56px 1fr}.sidebtn{width:46px}}
 
 /* ===== Dashboard ===== */
-.modebanner{display:grid;grid-template-columns:auto 1fr auto;gap:22px;align-items:center}
+.modebanner{display:grid;grid-template-columns:1fr auto;gap:22px;align-items:center}
 .modebanner .mbtext p{margin:4px 0 0}
 @media(max-width:900px){.modebanner{grid-template-columns:1fr}}
 .center{justify-content:center;text-align:center}
@@ -260,3 +260,8 @@ body[data-page="dash"] #dash{display:grid}
 .tn-lamp{display:grid;justify-items:center;gap:5px;color:var(--mut);font-size:11px}
 .tn-lamp i{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;font-style:normal;font-size:26px;font-weight:700;background:radial-gradient(circle at 35% 26%,#434a56,#1b1e25 60%,#0c0e12);box-shadow:0 0 0 2px #090b0e,0 0 0 4px #313744,0 8px 14px rgba(0,0,0,.55);transition:all .12s}
 .tn-lamp.on i{color:#fff;background:radial-gradient(circle at 35% 26%,#ff8c8c,#e03a3a 65%,#8a1a1a);box-shadow:0 0 0 2px #090b0e,0 0 0 4px #e03a3a,0 0 22px rgba(255,93,93,.6)}
+
+.top .seg{margin-right:10px}
+.prog .bar{height:12px;border-radius:8px;background:var(--line);overflow:hidden}.prog .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),#4ade80);transition:width .3s}
+.prog p{margin:12px 0 0}.prog .done{color:#4ade80;font-weight:700}.prog .fail{color:#f87171;font-weight:700}
+.stomp.on{box-shadow:0 0 0 2px var(--acc),0 0 18px var(--acc)}

@@ -88,8 +88,22 @@ export function classifyOutgoing(sysex) {
     const k = Math.floor((addr - MEM.IR_ADDR) / MEM.IR_SECTOR), end = MEM.IR_ADDR + (k + 1) * MEM.IR_SECTOR;
     if (k >= 0 && k < MEM.IR_COUNT && len === data.length && len <= MEM.READ_CHUNK && addr + len <= end) return { kind: 'write-ir', slot: k, addr, data };
   }
+  // Estado AO VIVO na RAM (memoria 4): preset ativo e modo LIVE/PRESET, 1 byte cada. Volatil (nada vai para a flash), validado em 2026-12-09.
+  if (p.type === MSG.WRITE && p.content.length === 9 && p.content[0] === LIVE.MEM) {
+    const addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8)), v = p.content[8];
+    if (len === 1 && addr === liveOff(LIVE.PRESET) && v <= 2) return { kind: 'write-live', field: 'preset', value: v };
+    if (len === 1 && addr === liveOff(LIVE.MODE) && v <= 1) return { kind: 'write-live', field: 'mode', value: v };
+  }
+  // Estrutura LIVE (13 bytes de preset) em RAM: usada pelo modo EDIT (copia do preset atual para os "knobs").
+  if (p.type === MSG.WRITE && p.content.length === 8 + 13 && p.content[0] === LIVE.MEM) {
+    const addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8)), d = p.content.slice(8);
+    if (len === 13 && addr === liveOff(LIVE.STRUCT) && PRESET_FIELDS.every((f, i) => d[i] <= PRESET_LIMITS[f])) return { kind: 'write-live-struct', data: d };
+  }
   return { kind: 'write-or-unknown', type: p.type };
 }
+// Enderecos da RAM nesta unidade (MB V13 / fw A): preset ativo 0x80CA52, modo 0x80CA53 (0=LIVE, 1=PRESET). Leitura/escrita mem 4: offset = endereco - 0x834660.
+export const LIVE = { MEM: 4, BASE: 0x834660, PRESET: 0x80CA52, MODE: 0x80CA53, STRUCT: 0x80CAB4 };
+export const liveOff = (a) => (a - LIVE.BASE) >>> 0;
 export const irSlotAddr = (k) => MEM.IR_ADDR + k * MEM.IR_SECTOR;
 
 // Preset de 16 bytes (hipotese do projeto cuvave-midi): [type,gain,tone,reverb,fb,volume,time,mix,mod,cab,irSec,delaySec,toneSec,?,?,?]
