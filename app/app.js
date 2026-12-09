@@ -489,9 +489,9 @@ $('tapBtn').onclick = () => renderTap(tapper.tap(performance.now()));
 // ---------- Dashboard: acesso rapido ----------
 const PRESET_LABELS = [['type', 'Tipo (amp)'], ['gain', 'Ganho'], ['tone', 'Tom'], ['reverb', 'Reverb'], ['feedback', 'Feedback do delay'], ['volume', 'Volume'], ['time', 'Tempo do delay'], ['mix', 'Mix do delay'], ['modulation', 'Modulação'], ['cabinet', 'Cabinet (IR)']];
 const kv = (rows) => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
-let live = null, busy = 0, prevMode = 1, lastPreset = 0;
+let liveKind = 'live', live = null, busy = 0, prevMode = 1, lastPreset = 0;
 const pedalReady = () => { if (!link.input || !link.output) { toast('Conecte a pedaleira (Configuração › Conexão).', 'bad'); return false; } return true; };
-function markLive() { if (live && live.preset <= 2) lastPreset = live.preset; const md = live ? live.mode & 1 : -1; document.querySelectorAll('#dPresets .stomp').forEach((b) => b.classList.toggle('on', !!live && md === 1 && +b.dataset.i === live.preset)); $('dEdit').classList.toggle('on', md === 0); $('dLive').classList.toggle('on', md === 1); $('dTuner').classList.toggle('on', !!live && (live.mode & 0x80) !== 0); }
+function markLive() { if (live && live.preset <= 2) lastPreset = live.preset; const md = live ? live.mode & 1 : -1; document.querySelectorAll('#dPresets .stomp').forEach((b) => b.classList.toggle('on', !!live && md === 1 && +b.dataset.i === live.preset)); $('dEdit').classList.toggle('on', md === 0 && liveKind === 'edit'); $('dLive').classList.toggle('on', md === 0 && liveKind === 'live'); $('dTuner').classList.toggle('on', !!live && (live.mode & 0x80) !== 0); }
 async function syncLive() { try { if (link.input && link.output) { live = await link.readLive(); markLive(); } } catch { /* sem pedaleira */ } }
 // Acompanha a pedaleira: footswitches fisicos mudam o preset/modo e o site reflete sozinho.
 setInterval(async () => {
@@ -548,9 +548,13 @@ async function storeToSlot(s) {
     await commitBank(next, `Guardar o som atual no slot ${s + 1} (${'ABC'[s]})`);
   } catch (e) { log('block', 'Falha ao guardar: ' + e.message); } finally { busy--; }
 }
-$('dEdit').onclick = async () => { if (!pedalReady()) return; if (await enterEditNow()) openEditModal(); };
+$('dEdit').onclick = async () => { if (!pedalReady()) return; liveKind = 'edit'; if (await enterEditNow()) openEditModal(); };
 async function enterEditNow() { try { const p = live?.preset ?? 0; live = await withProgress('Entrando em EDIT', 3, async (say) => { say('copiando preset ' + 'ABC'[p]); busy++; try { return await link.enterEdit(p); } finally { busy--; } }, 'Pedaleira em modo EDIT'); markLive(); return true; } catch (e) { log('block', 'Falha ao entrar em EDIT: ' + e.message); return false; } }
-$('dLive').onclick = async () => { if (!pedalReady()) return; try { live = await withProgress('Modo LIVE PRESET', 2, async (say) => { say('enviando à pedaleira'); busy++; try { let st = await link.setLive('mode', 1); if (st.preset > 2) st = await link.setLive('preset', lastPreset); return st; } finally { busy--; } }, 'Pedaleira em LIVE PRESET (A/B/C)'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } };
+function openLiveModal() {
+  openModal({ title: 'Modo LIVE PRESET', locked: true, body: '<p>✔ A pedaleira está em <b>LIVE</b>: os knobs mandam no som e os footswitches ligam/desligam as seções (reverb+cab, delay+mod, amp).</p><p class="muted">Aqui não há o que salvar. <b>Sair</b> volta ao modo PRESET (A/B/C).</p>',
+    actions: [{ label: 'Sair', primary: true, onClick: async () => { try { live = await withProgress('Saindo do LIVE', 2, async (say) => { say('voltando ao modo PRESET'); busy++; try { let st = await link.setLive('mode', 1); if (st.preset > 2) st = await link.setLive('preset', lastPreset); return st; } finally { busy--; } }, 'Pedaleira no modo PRESET'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } return true; } }] });
+}
+$('dLive').onclick = async () => { if (!pedalReady()) return; liveKind = 'live'; try { live = await withProgress('Entrando em LIVE', 2, async (say) => { say('enviando à pedaleira'); busy++; try { return await link.setLive('mode', 0); } finally { busy--; } }, 'Pedaleira em modo LIVE'); markLive(); openLiveModal(); } catch (e) { log('block', 'Falha: ' + e.message); } };
 
 $('selOut').addEventListener('change', () => setTimeout(syncLive, 400));
 renderMode(); renderProfiles(); renderFxLib(); renderFxForm(); renderFxTable(); renderTap(null); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');
