@@ -1,18 +1,32 @@
 import { MidiLink } from './midi.js';
 import { FootswitchFSM, MODES, GESTURE_SLOT } from './fsm.js';
 import { ProfileStore } from './store.js';
-import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind } from './model.js';
+import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
+import { buildBankForPage, pageOfSlot, PAGES } from './modified.js';
 import { parseWav, validateIr, convertIr } from './ir.js';
 import { buildBackup, verifyBackup, bankFromBackup } from './backup.js';
 import { decodePresetBank, encodePresetBank, validateBank, PRESET_FIELDS, PRESET_LIMITS, PRESET_ORDER } from './protocol.js';
 
 const $ = (id) => document.getElementById(id);
 const logLines = [];
+function toast(msg, kind = '') {
+  const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg; $('toasts').appendChild(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, 3800);
+}
 function log(kind, msg) {
   const line = `${new Date().toISOString().slice(11, 23)} ${kind.toUpperCase().padEnd(5)} ${msg}`;
   logLines.push(line);
   const d = document.createElement('div'); d.className = kind; d.textContent = line; $('log').appendChild(d); $('log').scrollTop = 1e9;
+  if (kind === 'block' && !msg.startsWith('ENVIO BLOQUEADO')) toast(msg, 'bad');
 }
+// ---------- abas ----------
+function moveInk() { const b = document.querySelector('#tabs button.on'), ink = document.querySelector('#tabs .ink'); if (b) { ink.style.left = b.offsetLeft + 'px'; ink.style.width = b.offsetWidth + 'px'; } }
+document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === b.dataset.v));
+  moveInk(); window.scrollTo({ top: 0, behavior: 'smooth' });
+}));
+window.addEventListener('resize', moveInk);
 
 const store = new ProfileStore();
 const link = new MidiLink(log);
@@ -21,9 +35,9 @@ let profileId = store.profiles[0].id, selSlot = 1, lastIr = null;
 // ---------- FSM ----------
 const fsm = new FootswitchFSM({}, (ev) => {
   log('info', 'FSM ' + JSON.stringify(ev));
-  if (ev.type === 'mode') renderMode();
+  if (ev.type === 'mode') { renderMode(); syncPedalToMode(); }
   if (ev.type === 'tuner') $('tunerBar').classList.toggle('hidden', !ev.active);
-  if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); }
+  if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); renderPageBar(); if (fsm.mode === MODES.MODIFICADO) pageSelected(pageOfSlot(ev.slot)); }
 });
 setInterval(() => fsm.tick(performance.now()), 10);
 const applyTiming = () => { fsm.t.debounceMs = +$('tDeb').value; fsm.t.doubleMs = +$('tDbl').value; fsm.t.longMs = +$('tLong').value; };
@@ -36,13 +50,57 @@ document.querySelectorAll('.fsw').forEach((b) => {
 });
 function renderMode() {
   const m = fsm.mode === MODES.MODIFICADO;
-  $('modeBadge').textContent = fsm.mode; $('modeBadge').className = 'badge ' + (m ? 'modificado' : 'original');
-  $('slotHint').textContent = m ? 'Toque: A/B/C = slots 1-3 · Duplo: 4-6 · Longo: 7-9 · A+B longo volta ao ORIGINAL · B+C longo = afinador' : 'Comportamento de fábrica preservado. A+B longo entra em MODIFICADO.';
-  renderSlots();
+  document.body.dataset.mode = fsm.mode; $('modeName').textContent = m ? 'Modificado' : 'Original';
+  $('slotHint').textContent = m ? 'Toque = página 1 (slots 1-3) · Duplo = página 2 (4-6) · Longo = página 3 (7-9). A+B longo volta ao Original; B+C longo = afinador.' : 'Comportamento de fábrica preservado. A+B longo entra em Modificado (no firmware real o A+B longo é o Bluetooth, que fica sempre ligado).';
+  renderSlots(); renderPageBar(); renderPedalState();
 }
-$('btnToggleMode').onclick = () => { fsm.mode = fsm.mode === MODES.ORIGINAL ? MODES.MODIFICADO : MODES.ORIGINAL; log('info', 'modo ' + fsm.mode); renderMode(); };
+$('modeSeg').querySelectorAll('button').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
+$('btnToggleMode').onclick = () => setMode(fsm.mode === MODES.ORIGINAL ? MODES.MODIFICADO : MODES.ORIGINAL);
 $('btnTuner').onclick = () => { fsm.tunerActive = !fsm.tunerActive; $('tunerBar').classList.toggle('hidden', !fsm.tunerActive); };
-$('btnOriginal').onclick = () => { fsm.mode = MODES.ORIGINAL; renderMode(); log('info', 'Voltar ao original: modo ORIGINAL no dashboard. Restaurar a memória exige backup válido (bloqueado até validar protocolo).'); };
+$('btnOriginal').onclick = async () => { fsm.mode = MODES.ORIGINAL; renderMode(); await syncPedalToMode(true); };
+
+// ---------- Modo MODIFICADO na pedaleira (nível A: grava 3 slots em A/B/C) ----------
+const ORIG_KEY = 'cubebaby.originalBank.v1';
+const getOriginal = () => { try { const o = JSON.parse(localStorage.getItem(ORIG_KEY)); return o && o.bank?.length === 48 ? { bank: Uint8Array.from(o.bank), at: o.at } : null; } catch { return null; } };
+const saveOriginal = (bank) => localStorage.setItem(ORIG_KEY, JSON.stringify({ bank: Array.from(bank), at: new Date().toISOString() }));
+let loadedPage = null, writing = false, pendingPage = null;
+function renderPedalState() {
+  const o = getOriginal();
+  $('pedalState').textContent = !lastRead ? 'Pedaleira não lida: o modo vale só no dashboard até você ler (aba Pedaleira).'
+    : (loadedPage ? `Pedaleira com a página ${loadedPage} (slots ${PAGES[loadedPage - 1].slots.join('-')} em A/B/C). ` : 'Pedaleira com o banco original. ') + (o ? `Original guardado em ${o.at.slice(0, 16).replace('T', ' ')}.` : 'Sem banco original guardado.');
+  $('btnLoadPage').disabled = !lastRead;
+}
+function renderPageBar() {
+  const p = store.get(profileId); if (!p) return;
+  $('pageBar').innerHTML = PAGES.map((pg) => `<div class="page ${pageOfSlot(selSlot) === pg.page ? 'sel' : ''} ${loadedPage === pg.page ? 'loaded' : ''}" data-p="${pg.page}"><b>Página ${pg.page} · ${pg.gesture}</b><span>${pg.slots.map((n, i) => 'ABC'[i] + ': ' + p.slots[n - 1].name).join(' · ')}</span></div>`).join('');
+  $('pageBar').querySelectorAll('.page').forEach((el) => (el.onclick = () => { selSlot = PAGES[+el.dataset.p - 1].slots[0]; renderSlots(); renderEditor(); renderPageBar(); pageSelected(+el.dataset.p); }));
+}
+function pageSelected(page) {
+  if (fsm.mode !== MODES.MODIFICADO) return;
+  if ($('autoApply').checked && lastRead) { if (writing) { pendingPage = page; return; } loadPage(page, true); }
+  else if (lastRead) toast(`Página ${page} selecionada. Clique em "Carregar página na pedaleira".`);
+}
+async function loadPage(page, auto = false) {
+  const o = getOriginal();
+  if (!o) { toast('Leia a pedaleira antes: o banco original é guardado na leitura.', 'bad'); return false; }
+  let bank; try { bank = buildBankForPage(store.get(profileId), page, o.bank); } catch (e) { log('block', e.message); return false; }
+  writing = true;
+  const ok = await commitBank(bank, `Carregar página ${page} (slots ${PAGES[page - 1].slots.join(', ')}) em A/B/C`, { page, skipConfirm: auto });
+  writing = false;
+  if (pendingPage && pendingPage !== page) { const n = pendingPage; pendingPage = null; loadPage(n, true); } else pendingPage = null;
+  return ok;
+}
+async function restoreOriginal() {
+  const o = getOriginal(); if (!o) { toast('Não há banco original guardado. Use Restaurar backup.', 'bad'); return false; }
+  return commitBank(o.bank, 'Voltar ao banco ORIGINAL da pedaleira', { page: null, keepOriginal: true });
+}
+async function syncPedalToMode(force = false) {
+  if (!lastRead) return;
+  if (fsm.mode === MODES.MODIFICADO) { if (loadedPage !== pageOfSlot(selSlot)) await loadPage(pageOfSlot(selSlot)); }
+  else if (loadedPage || force) { if (loadedPage) await restoreOriginal(); }
+}
+function setMode(m) { if (fsm.mode === m) return; fsm.mode = m; log('info', 'modo ' + m); renderMode(); return syncPedalToMode(); }
+$('btnLoadPage').onclick = () => loadPage(pageOfSlot(selSlot));
 
 // ---------- MIDI ----------
 function refreshGate() {
@@ -53,8 +111,8 @@ function refreshGate() {
   if (!link.backupComplete) reasons.push('gravação do banco exige backup completo salvo');
   reasons.push('erase/IR/firmware sempre bloqueados');
   $('gate').textContent = 'Restrições: ' + reasons.join(' · ');
-  $('connBadge').textContent = link.input || link.output ? 'porta selecionada' : 'desconectada';
-  $('connBadge').className = 'badge ' + (link.input ? 'on' : 'off');
+  $('connBadge').textContent = lastRead ? 'pedaleira lida' : link.input || link.output ? 'porta selecionada' : 'desconectada';
+  $('connBadge').className = 'pill ' + (link.input ? 'on' : 'off');
 }
 $('readOnly').onchange = () => { link.readOnly = $('readOnly').checked; refreshGate(); };
 $('rev').oninput = () => { link.boardRevision = $('rev').value.trim(); refreshGate(); };
@@ -81,14 +139,14 @@ $('btnRead').onclick = async () => {
     lastRead = await link.readAll(manual, (s) => log('info', 'lido: ' + s));
     const bank = decodePresetBank(lastRead.bank);
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + bank.map((p) => `${p.name}: type=${p.type} gain=${p.gain} tone=${p.tone} rev=${p.reverb} fb=${p.feedback} vol=${p.volume} time=${p.time} mix=${p.mix} mod=${p.modulation} cab=${p.cabinet} secoes(ir/delay/tone)=${p.irSection}/${p.delaySection}/${p.toneSection}`).join('\n');
-    link.backupComplete = false; bankEdit = null; renderBank(); refreshGate();
-    log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado. Salve o backup para liberar a gravação.');
+    link.backupComplete = false; bankEdit = null; detectLoaded(); renderBank(); refreshGate(); renderPedalState(); renderPageBar();
+    log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado. Salve o backup para liberar a gravação.'); toast('Pedaleira lida', 'ok');
   } catch (e) { log('block', 'Leitura falhou: ' + e.message); }
 };
 $('btnSaveBackup').onclick = async () => {
   const b = await buildBackup({ presetBank48: lastRead?.bank, irSectors: lastRead?.ir || [], sysexLog: link.captured, device: { input: link.input?.name, output: link.output?.name, board: link.boardRevision }, diagnostics: { ua: navigator.userAgent, at: new Date().toISOString() } });
   if (!b.complete) log('info', 'Backup PARCIAL salvo (faltam: ' + b.missing.join(', ') + '). Não habilita escrita.');
-  else { link.backupComplete = true; log('info', 'Backup completo salvo: gravação do banco liberada (desmarque Somente leitura).'); refreshGate(); renderBank(); }
+  else { link.backupComplete = true; log('info', 'Backup completo salvo: gravação do banco liberada (desmarque Somente leitura).'); toast('Backup completo salvo', 'ok'); refreshGate(); renderBank(); }
   dl(`cubebaby-backup-${Date.now()}.json`, JSON.stringify(b, null, 2));
 };
 
@@ -109,19 +167,30 @@ function renderBank() {
 }
 $('bankReset').onclick = () => { bankEdit = null; renderBank(); };
 $('readOnly').addEventListener('change', renderBank);
-async function commitBank(next, titulo) {
-  if (!lastRead || !link.lastBank) return log('block', 'Leia a pedaleira antes de gravar.');
-  if (!link.backupComplete) return log('block', 'Salve o backup completo antes de gravar (botão Salvar backup).');
-  if ($('readOnly').checked) return log('block', 'Desmarque "Somente leitura" para gravar.');
+function detectLoaded() {
+  loadedPage = null; const bank = lastRead?.bank; if (!bank) return;
+  const o = getOriginal(), prof = store.get(profileId);
+  if (o && o.bank.every((v, i) => v === bank[i])) return;
+  if (o) for (const pg of PAGES) { try { const b = buildBankForPage(prof, pg.page, o.bank); if (b.every((v, i) => v === bank[i])) { loadedPage = pg.page; return; } } catch { /* perfil mudou */ } }
+  if (!o) saveOriginal(bank);
+  else toast('O banco da pedaleira difere do original guardado. Se você o editou, grave em "Presets A/B/C" para atualizar o original.');
+}
+async function commitBank(next, titulo, opts = {}) {
+  if (!lastRead || !link.lastBank) { log('block', 'Leia a pedaleira antes de gravar.'); return false; }
+  if (!link.backupComplete) { log('block', 'Salve o backup completo antes de gravar (botão Salvar backup).'); return false; }
+  if ($('readOnly').checked) { log('block', 'Desmarque "Somente leitura" para gravar.'); return false; }
   const d = diffBank(link.lastBank, next);
-  if (!d.length) return log('info', 'Nada a gravar: banco igual ao da pedaleira.');
-  if (!confirm(`${titulo}\n\nIsto GRAVA na memória permanente da pedaleira (banco A/B/C). Backup salvo: sim.\n\n${d.join('\n')}\n\nConfirmar?`)) return log('info', 'Gravação cancelada.');
+  if (!d.length) { log('info', 'Nada a gravar: banco igual ao da pedaleira.'); if ('page' in opts) { loadedPage = opts.page; renderPageBar(); renderPedalState(); } return true; }
+  if (!opts.skipConfirm && !confirm(`${titulo}\n\nIsto GRAVA na memória permanente da pedaleira (banco A/B/C). Backup salvo: sim.\n\n${d.join('\n')}\n\nConfirmar?`)) { log('info', 'Gravação cancelada.'); return false; }
   try {
-    const r = await link.writeBank(next, true);
-    lastRead.bank = link.lastBank.slice(); bankEdit = null; renderBank();
+    await link.writeBank(next, true);
+    lastRead.bank = link.lastBank.slice(); bankEdit = null;
+    if ('page' in opts) { loadedPage = opts.page; if (opts.page === null && !opts.keepOriginal) saveOriginal(next); } else { loadedPage = null; saveOriginal(next); }
+    renderBank(); renderPageBar(); renderPedalState();
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + decodePresetBank(lastRead.bank).map((p) => `${p.name}: ${PRESET_FIELDS.map((f) => f + '=' + p[f]).join(' ')}`).join('\n');
-    log('info', `Gravado e verificado por leitura de volta (${d.length} alteração(ões)). Backup original continua válido para restaurar.`);
-  } catch (e) { log('block', 'Gravação falhou: ' + e.message); bankEdit = null; renderBank(); }
+    log('info', `Gravado e verificado por leitura de volta (${d.length} alteração(ões)).`); toast(titulo.startsWith('Carregar') ? 'Página carregada na pedaleira' : 'Gravado e verificado', 'ok');
+    return true;
+  } catch (e) { log('block', 'Gravação falhou: ' + e.message); bankEdit = null; renderBank(); return false; }
 }
 $('btnApply').onclick = () => commitBank(bankEdit, 'Gravar presets editados');
 $('bkFile').onchange = async (e) => {
@@ -136,33 +205,36 @@ $('bkFile').onchange = async (e) => {
 // ---------- Perfis ----------
 function renderProfiles() {
   $('selProfile').innerHTML = store.profiles.map((p) => `<option value="${p.id}" ${p.id === profileId ? 'selected' : ''}>${p.name}</option>`).join('');
-  renderSlots(); renderEditor();
+  renderSlots(); renderEditor(); renderPageBar();
 }
 function renderSlots() {
   const p = store.get(profileId); if (!p) return;
-  $('slots').innerHTML = p.slots.map((s) => `<div class="slot ${s.slot === selSlot ? 'sel' : ''} ${fsm.activeSlot === s.slot ? 'active' : ''}" data-n="${s.slot}" style="border-left:6px solid ${s.color}">
-    <b>${s.slot}. ${s.name}</b><span>${gestureLabel(s.slot)} · ${s.category}${s.reservedEffect ? ' · reservado' : ''}</span></div>`).join('');
-  $('slots').querySelectorAll('.slot').forEach((el) => (el.onclick = () => { selSlot = +el.dataset.n; renderSlots(); renderEditor(); }));
+  $('slots').innerHTML = p.slots.map((s) => `<div class="slot ${s.slot === selSlot ? 'sel' : ''} ${fsm.activeSlot === s.slot ? 'active' : ''}" data-n="${s.slot}" style="--c:${s.color}">
+    <b><em>${s.slot}</em>${s.name}</b><span>${'ABC'[(s.slot - 1) % 3]} · ${gestureLabel(s.slot) || ''} · ${s.category}${s.reservedEffect && s.category !== 'reservado' ? ' · reservado' : ''}</span></div>`).join('');
+  $('slots').querySelectorAll('.slot').forEach((el) => (el.onclick = () => { selSlot = +el.dataset.n; renderSlots(); renderEditor(); renderPageBar(); }));
 }
 const gestureLabel = (n) => { for (const g of Object.keys(GESTURE_SLOT)) for (const k of Object.keys(GESTURE_SLOT[g])) if (GESTURE_SLOT[g][k] === n) return `${g === 'single' ? 'toque' : g === 'double' ? 'duplo' : 'longo'} ${k}`; };
-const FIELDS = [['type', 'TYPE (preamp)', 1, 9], ['gain', 'GAIN', 0, 15], ['tone', 'TONE', 0, 15], ['mod', 'MOD', 0, 15], ['delayTime', 'TIME', 0, 15], ['delayFb', 'FB', 0, 15], ['delayMix', 'MIX', 0, 15], ['reverb', 'REVERB', 0, 15], ['irSlot', 'IR CAB (0=off)', 0, 8]];
 function renderEditor() {
   const p = store.get(profileId); if (!p) return; const s = p.slots[selSlot - 1];
   $('edTitle').textContent = `#${s.slot}`;
-  $('edForm').innerHTML = `<label>Nome <input id="fName" value="${s.name}"></label><label>Descrição <input id="fDesc" value="${s.description}" style="width:90%"></label>
-    <label>Categoria <input id="fCat" value="${s.category}"> Cor <input type="color" id="fCol" value="${s.color}"></label>
-    <div class="knobs">${FIELDS.map(([k, l, lo, hi]) => `<div class="knob"><div>${l}${k === 'mod' ? ` <i class="muted">${modKind(s[k])}</i>` : ''}</div><input type="range" data-k="${k}" min="${lo}" max="${hi}" value="${s[k]}"><input type="number" data-k="${k}" min="${lo}" max="${hi}" value="${s[k]}"></div>`).join('')}</div>
+  const vol = s.volume !== null && s.volume !== undefined;
+  const knob = (k, l, lo, hi, dis = false) => `<div class="knob"><div><span>${l}${k === 'mod' ? ` <i>${modKind(s[k])}</i>` : ''}</span><span>${lo}–${hi}</span></div><input type="range" data-k="${k}" min="${lo}" max="${hi}" value="${s[k] ?? 0}" ${dis ? 'disabled' : ''}><input type="number" data-k="${k}" min="${lo}" max="${hi}" value="${s[k] ?? 0}" ${dis ? 'disabled' : ''}></div>`;
+  $('edForm').innerHTML = `<label>Nome <input id="fName" value="${s.name}"></label><label>Descrição <input id="fDesc" value="${s.description}"></label>
+    <div class="row"><label class="fld inline">Categoria <input id="fCat" value="${s.category}"></label><label class="fld inline">Cor <input type="color" id="fCol" value="${s.color}"></label></div>
+    <div class="knobs">${SLOT_FIELDS.map(([k, l, lo, hi]) => knob(k, l, lo, hi)).join('')}${knob('volume', 'Volume', 0, 127, !vol)}</div>
+    <label class="switch"><input type="checkbox" id="fVolOn" ${vol ? 'checked' : ''}><span class="track"></span><span class="lbl">Definir volume (desligado = mantém o volume original do preset)</span></label>
     <label>Efeito reservado (não nativo) <select id="fRes"><option value="">— nenhum —</option>${Object.keys(NATIVE_EFFECTS).filter((k) => !NATIVE_EFFECTS[k].native).map((k) => `<option ${s.reservedEffect === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>`;
-  const upd = (patch) => { store.updateSlot(profileId, selSlot, patch); renderSlots(); showWarn(); };
+  const upd = (patch) => { store.updateSlot(profileId, selSlot, patch); renderSlots(); renderPageBar(); showWarn(); };
   $('fName').oninput = (e) => upd({ name: e.target.value }); $('fDesc').oninput = (e) => upd({ description: e.target.value });
   $('fCat').oninput = (e) => upd({ category: e.target.value }); $('fCol').oninput = (e) => upd({ color: e.target.value });
   $('fRes').onchange = (e) => upd({ reservedEffect: e.target.value || null });
+  $('fVolOn').onchange = (e) => { upd({ volume: e.target.checked ? (s.volume ?? 80) : null }); renderEditor(); };
   $('edForm').querySelectorAll('[data-k]').forEach((el) => (el.oninput = () => { const v = Math.max(+el.min, Math.min(+el.max, +el.value || 0)); upd({ [el.dataset.k]: v }); $('edForm').querySelectorAll(`[data-k="${el.dataset.k}"]`).forEach((x) => (x.value = v)); }));
   $('fxTable').innerHTML = `<table><tr><th>Efeito</th><th>Status</th></tr>${Object.keys(NATIVE_EFFECTS).map((k) => { const st = effectStatus(k); return `<tr><td>${k}</td><td class="${st.native ? '' : 'na'}">${st.label}</td></tr>`; }).join('')}</table><p class="muted">Alternativas para efeitos não nativos: ${ALTERNATIVES.join('; ')}.</p>`;
   showWarn();
 }
 const showWarn = () => { const s = store.get(profileId).slots[selSlot - 1]; $('edWarn').textContent = validateSlot(s).join(' | '); };
-$('selProfile').onchange = (e) => { profileId = e.target.value; renderProfiles(); };
+$('selProfile').onchange = (e) => { profileId = e.target.value; detectLoaded(); renderProfiles(); renderPageBar(); renderPedalState(); };
 $('pNew').onclick = () => { const n = prompt('Nome do perfil'); if (n) { profileId = store.create(n).id; renderProfiles(); } };
 $('pDup').onclick = () => { profileId = store.duplicate(profileId).id; renderProfiles(); };
 $('pRen').onclick = () => { const n = prompt('Novo nome', store.get(profileId).name); if (n) { store.rename(profileId, n); renderProfiles(); } };
@@ -185,4 +257,4 @@ $('irDl').onclick = () => lastIr && dl('ir-slot.bin', lastIr, 'application/octet
 function dl(name, data, type = 'application/json') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); }
 $('logClear').onclick = () => { $('log').innerHTML = ''; logLines.length = 0; };
 $('logExp').onclick = () => dl('cubebaby-log.txt', logLines.join('\n'), 'text/plain');
-renderMode(); renderProfiles(); refreshGate(); log('info', 'Dashboard iniciado em modo somente leitura.');
+renderMode(); renderProfiles(); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');

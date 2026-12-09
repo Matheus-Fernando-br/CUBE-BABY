@@ -24,3 +24,14 @@ A gravação do banco exige: leitura prévia, **Salvar backup** (JSON com SHA-25
 
 ## Estrutura
 `app/` dashboard (fsm, safety, midi, backup, ir, store, model) · `tools/diagnose.ps1` · `tests/` · `docs/` · `backups/` (ignorado pelo git).
+
+## Modo MODIFICADO (nível A)
+
+- Perfil de **9 slots = 3 páginas de 3**: toque = slots 1–3, duplo = 4–6, longo = 7–9 (gestos só no simulador do dashboard; a pedaleira não envia seus toques ao PC).
+- *Carregar página* grava 3 slots no banco A/B/C (escalas nativas, volume e seções preservados do banco original) com confirmação e leitura de volta. Os pedais físicos A/B/C escolhem entre os 3 carregados.
+- O **banco original** é guardado no navegador na primeira leitura; *Original* (ou A+B longo no simulador) regrava esse banco. Faça sempre *Salvar backup* também.
+- Cada troca de página grava na flash: use *Aplicar ao trocar de página* com moderação.
+
+## Biblioteca de IR (local)
+
+`tools/ir-library.mjs` valida/converte os WAV de `ir-library/<pacote>/` (pasta fora do git por causa de licença) para setores de 4096 B em `ir-library/converted/`. **Gravar IR na pedaleira continua bloqueado** e o formato do setor ainda não foi comparado com os setores reais do backup.
