@@ -1,6 +1,7 @@
 import { MidiLink } from './midi.js';
 import { FootswitchFSM, MODES, GESTURE_SLOT } from './fsm.js';
-import { ProfileStore } from './store.js';
+import { ProfileStore, EffectLibrary, slotFromEffect } from './store.js';
+import { TapTempo, delayStepFromMs } from './tap.js';
 import { LevelMeter, fmtDb } from './meter.js';
 import { PitchListener } from './tuner.js';
 import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
@@ -29,10 +30,15 @@ document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => {
   moveInk(); window.scrollTo({ top: 0, behavior: 'smooth' });
 }));
 const goTab = (v) => document.querySelector(`#tabs button[data-v="${v}"]`)?.click();
-$('btnHome').onclick = () => goTab('dash');
+document.querySelectorAll('.sidebtn').forEach((b) => (b.onclick = () => {
+  document.body.dataset.page = b.dataset.page; document.querySelectorAll('.sidebtn').forEach((x) => x.classList.toggle('on', x === b));
+  if (b.dataset.page === 'cfg') setTimeout(moveInk, 40); window.scrollTo({ top: 0 });
+}));
 window.addEventListener('resize', moveInk);
 
 const store = new ProfileStore();
+const lib = new EffectLibrary(); let selFx = lib.items[0]?.id;
+const tapper = new TapTempo();
 const link = new MidiLink(log);
 let profileId = store.profiles[0].id, selSlot = 1, lastIr = null;
 
@@ -41,6 +47,8 @@ const fsm = new FootswitchFSM({}, (ev) => {
   log('info', 'FSM ' + JSON.stringify(ev));
   if (ev.type === 'mode') { renderMode(); syncPedalToMode(); }
   if (ev.type === 'tuner') (ev.active ? openTuner() : closeModal());
+  if (ev.type === 'tap') renderTap(tapper.tap(performance.now()));
+  if (ev.type === 'tap-mode') { tapper.reset(); toast(ev.active ? 'Tap tempo LIGADO: toque em C para marcar o delay' : 'Tap tempo desligado', 'ok'); }
   if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); renderPageBar(); if (fsm.mode === MODES.MODIFICADO) pageSelected(pageOfSlot(ev.slot)); }
 });
 setInterval(() => fsm.tick(performance.now()), 10);
@@ -65,18 +73,15 @@ async function playModeChange(toMod) {
 }
 function renderMode() {
   const m = fsm.mode === MODES.MODIFICADO;
-  $('mbTitle').textContent = m ? 'Modo MODIFICADO — 9 slots em 3 páginas' : 'Modo ORIGINAL — os 3 presets de fábrica A/B/C';
-  $('mbText').textContent = m ? 'Cada página grava 3 slots nos presets A/B/C da pedaleira; os pedais físicos escolhem entre os 3 carregados. Seus presets originais ficam guardados e voltam ao trocar para Original.' : 'Aqui você mexe direto nos 3 presets reais da pedaleira, como no software oficial. Nada de 9 slots neste modo.';
-  $('mbSteps').innerHTML = (m ? ['Conexão: detectar portas, ler, salvar backup', 'Pedaleira: escolha a página, carregue e ajuste os efeitos', 'Editor: edite o que vai em cada um dos 9 slots', 'Dashboard: acesso rápido (só consulta)'] : ['Conexão: detectar portas → ler → salvar backup', 'Desligue "Somente leitura"', 'Pedaleira: edite os presets A/B/C e grave', 'IR: troque o gabinete (opcional)']).map((x) => `<li>${x}</li>`).join('');
-  const act = document.querySelector('#tabs button.on'); if (act?.dataset.only && act.dataset.only !== fsm.mode) goTab('dash');
+  $('mbTitle').textContent = m ? 'Modo MODIFICADO — 8 slots em 3 páginas' : 'Modo ORIGINAL — os 3 presets de fábrica A/B/C';
+  $('mbText').textContent = m ? 'Toque = slots 1–3 · duplo toque = 4–6 · toque longo: A oitavador, B wah, C tap tempo. Cada página grava seus slots nos presets A/B/C; seus presets originais ficam guardados.' : 'Aqui você mexe direto nos 3 presets reais da pedaleira, como no software oficial. Nada de slots neste modo.';
+  $('mbSteps').innerHTML = (m ? ['Configuração › Conexão: detectar, ler, salvar backup', 'Configuração › Pedaleira: crie e edite efeitos', 'Configuração › Editor de slots: escolha o efeito de cada slot e carregue na pedaleira'] : ['Configuração › Conexão: detectar, ler, salvar backup', 'Desligue "Somente leitura"', 'Configuração › Pedaleira: edite A/B/C · IR: gabinetes']).map((x) => `<li>${x}</li>`).join('');
+  const act = document.querySelector('#tabs button.on'); if (act?.dataset.only && act.dataset.only !== fsm.mode) goTab('conn');
   if (fsm.mode !== lastShownMode) { lastShownMode = fsm.mode; playModeChange(m); }
-  document.body.dataset.mode = fsm.mode; $('modeName').textContent = m ? 'Modificado' : 'Original';
-  $('slotHint').textContent = m ? 'Toque = página 1 (slots 1-3) · Duplo = página 2 (4-6) · Longo = página 3 (7-9). A+B longo volta ao Original; B+C longo = afinador.' : 'Comportamento de fábrica preservado. A+B longo entra em Modificado (no firmware real o A+B longo é o Bluetooth, que fica sempre ligado).';
+  document.body.dataset.mode = fsm.mode;
   renderSlots(); renderPageBar(); renderPedalState(); renderDash();
 }
 $('modeSeg').querySelectorAll('button').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
-$('btnToggleMode').onclick = () => setMode(fsm.mode === MODES.ORIGINAL ? MODES.MODIFICADO : MODES.ORIGINAL);
-$('btnOriginal').onclick = async () => { fsm.mode = MODES.ORIGINAL; renderMode(); await syncPedalToMode(true); };
 
 // ---------- Modo MODIFICADO na pedaleira (nível A: grava 3 slots em A/B/C) ----------
 const ORIG_KEY = 'cubebaby.originalBank.v1';
@@ -239,24 +244,46 @@ function renderSlots() {
 const gestureLabel = (n) => { for (const g of Object.keys(GESTURE_SLOT)) for (const k of Object.keys(GESTURE_SLOT[g])) if (GESTURE_SLOT[g][k] === n) return `${g === 'single' ? 'toque' : g === 'double' ? 'duplo' : 'longo'} ${k}`; };
 function renderEditor() {
   const p = store.get(profileId); if (!p) return; const s = p.slots[selSlot - 1];
-  $('edTitle').textContent = `#${s.slot}`;
-  const vol = s.volume !== null && s.volume !== undefined;
-  const knob = (k, l, lo, hi, dis = false) => `<div class="knob"><div><span>${l}${k === 'mod' ? ` <i>${modKind(s[k])}</i>` : ''}</span><span>${lo}–${hi}</span></div><input type="range" data-k="${k}" min="${lo}" max="${hi}" value="${s[k] ?? 0}" ${dis ? 'disabled' : ''}><input type="number" data-k="${k}" min="${lo}" max="${hi}" value="${s[k] ?? 0}" ${dis ? 'disabled' : ''}></div>`;
-  $('edForm').innerHTML = `<label>Nome <input id="fName" value="${s.name}"></label><label>Descrição <input id="fDesc" value="${s.description}"></label>
-    <div class="row"><label class="fld inline">Categoria <input id="fCat" value="${s.category}"></label><label class="fld inline">Cor <input type="color" id="fCol" value="${s.color}"></label></div>
+  $('edTitle').textContent = `#${s.slot} · ${'ABC'[(s.slot - 1) % 3]} · ${gestureLabel(s.slot) || ''}`;
+  const rows = SLOT_FIELDS.map(([k, l]) => [l, s[k]]).concat([['Volume', s.volume ?? 'do preset original']]);
+  $('edForm').innerHTML = `<div style="margin-bottom:10px"><b>${s.name}</b><p class="muted">${s.description || 'Sem descrição.'}</p></div>${kv(rows)}
+    <div class="row" style="margin-top:14px"><label class="fld inline" style="flex:1">Efeito da biblioteca <select id="fxPick">${lib.items.map((e) => `<option value="${e.id}" ${e.id === s.effectId ? 'selected' : ''}>${e.name}</option>`).join('')}</select></label><button id="fxApply" class="primary">Aplicar ao slot</button></div>
+    <p class="muted">Aplicar copia os valores do efeito para o slot. Se você editar o efeito depois, aplique-o de novo.</p>`;
+  $('fxApply').onclick = () => { const e = lib.get($('fxPick').value); if (!e) return; p.slots[selSlot - 1] = slotFromEffect(selSlot, e); store.save(); renderSlots(); renderEditor(); renderPageBar(); renderDash(); toast(`“${e.name}” aplicado ao slot ${selSlot}`, 'ok'); };
+  $('edWarn').textContent = validateSlot(s).join(' | ');
+}
+// ---- Biblioteca de efeitos (aba Pedaleira do modo Modificado) ----
+function renderFxLib() {
+  $('fxList').innerHTML = lib.items.map((e) => `<button class="fxitem ${e.id === selFx ? 'sel' : ''}" data-id="${e.id}" style="border-left:3px solid ${e.color}"><b>${e.name}</b><small>${e.category}${e.fidelity != null ? ' · fidelidade ' + e.fidelity + '%' : ''}</small></button>`).join('');
+  $('fxList').querySelectorAll('.fxitem').forEach((el) => (el.onclick = () => { selFx = el.dataset.id; renderFxLib(); renderFxForm(); }));
+}
+function renderFxForm() {
+  const e = lib.get(selFx); if (!e) { $('fxForm').innerHTML = '<p class="muted">Nenhum efeito.</p>'; return; }
+  $('fxTitle').textContent = e.name;
+  const vol = e.volume !== null && e.volume !== undefined;
+  const knob = (k, l, lo, hi, dis = false) => `<div class="knob"><div><span>${l}${k === 'mod' ? ` <i>${modKind(e[k])}</i>` : ''}</span><span>${lo}–${hi}</span></div><input type="range" data-k="${k}" min="${lo}" max="${hi}" value="${e[k] ?? 0}" ${dis ? 'disabled' : ''}><input type="number" data-k="${k}" min="${lo}" max="${hi}" value="${e[k] ?? 0}" ${dis ? 'disabled' : ''}></div>`;
+  $('fxForm').innerHTML = `<label>Nome <input id="fName" value="${e.name}"></label><label>Descrição <input id="fDesc" value="${e.description || ''}"></label>
+    <div class="row"><label class="fld inline">Categoria <input id="fCat" value="${e.category}"></label><label class="fld inline">Cor <input type="color" id="fCol" value="${e.color}"></label></div>
     <div class="knobs">${SLOT_FIELDS.map(([k, l, lo, hi]) => knob(k, l, lo, hi)).join('')}${knob('volume', 'Volume', 0, 127, !vol)}</div>
     <label class="switch"><input type="checkbox" id="fVolOn" ${vol ? 'checked' : ''}><span class="track"></span><span class="lbl">Definir volume (desligado = mantém o volume original do preset)</span></label>
-    <label>Efeito reservado (não nativo) <select id="fRes"><option value="">— nenhum —</option>${Object.keys(NATIVE_EFFECTS).filter((k) => !NATIVE_EFFECTS[k].native).map((k) => `<option ${s.reservedEffect === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>`;
-  const upd = (patch) => { store.updateSlot(profileId, selSlot, patch); renderSlots(); renderPageBar(); showWarn(); };
-  $('fName').oninput = (e) => upd({ name: e.target.value }); $('fDesc').oninput = (e) => upd({ description: e.target.value });
-  $('fCat').oninput = (e) => upd({ category: e.target.value }); $('fCol').oninput = (e) => upd({ color: e.target.value });
-  $('fRes').onchange = (e) => upd({ reservedEffect: e.target.value || null });
-  $('fVolOn').onchange = (e) => { upd({ volume: e.target.checked ? (s.volume ?? 80) : null }); renderEditor(); };
-  $('edForm').querySelectorAll('[data-k]').forEach((el) => (el.oninput = () => { const v = Math.max(+el.min, Math.min(+el.max, +el.value || 0)); upd({ [el.dataset.k]: v }); $('edForm').querySelectorAll(`[data-k="${el.dataset.k}"]`).forEach((x) => (x.value = v)); }));
-  $('fxTable').innerHTML = `<table><tr><th>Efeito</th><th>Status</th></tr>${Object.keys(NATIVE_EFFECTS).map((k) => { const st = effectStatus(k); return `<tr><td>${k}</td><td class="${st.native ? '' : 'na'}">${st.label}</td></tr>`; }).join('')}</table><p class="muted">Alternativas para efeitos não nativos: ${ALTERNATIVES.join('; ')}.</p>`;
-  showWarn();
+    <label>Efeito reservado (não nativo) <select id="fRes"><option value="">— nenhum —</option>${Object.keys(NATIVE_EFFECTS).filter((k) => !NATIVE_EFFECTS[k].native).map((k) => `<option ${e.reservedEffect === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>`;
+  const upd = (patch) => { lib.update(selFx, patch); renderFxLib(); $('fxTitle').textContent = lib.get(selFx).name; $('fxWarn').textContent = validateSlot(lib.get(selFx)).join(' | '); };
+  $('fName').oninput = (ev) => upd({ name: ev.target.value }); $('fDesc').oninput = (ev) => upd({ description: ev.target.value });
+  $('fCat').oninput = (ev) => upd({ category: ev.target.value }); $('fCol').oninput = (ev) => upd({ color: ev.target.value });
+  $('fRes').onchange = (ev) => upd({ reservedEffect: ev.target.value || null });
+  $('fVolOn').onchange = (ev) => { upd({ volume: ev.target.checked ? (e.volume ?? 80) : null }); renderFxForm(); };
+  $('fxForm').querySelectorAll('[data-k]').forEach((el) => (el.oninput = () => { const v = Math.max(+el.min, Math.min(+el.max, +el.value || 0)); upd({ [el.dataset.k]: v }); $('fxForm').querySelectorAll(`[data-k="${el.dataset.k}"]`).forEach((x) => (x.value = v)); }));
+  $('fxWarn').textContent = validateSlot(e).join(' | ');
 }
-const showWarn = () => { const s = store.get(profileId).slots[selSlot - 1]; $('edWarn').textContent = validateSlot(s).join(' | '); };
+function renderFxTable() {
+  $('fxTable').innerHTML = `<table><tr><th>Efeito</th><th>Status</th></tr>${Object.keys(NATIVE_EFFECTS).map((k) => { const st = effectStatus(k); return `<tr><td>${k}</td><td class="${st.native ? '' : 'na'}">${st.label}</td></tr>`; }).join('')}</table><p class="muted">Alternativas para efeitos não nativos: ${ALTERNATIVES.join('; ')}.</p>`;
+}
+$('fxNew').onclick = () => { selFx = lib.add({ name: 'Novo efeito' }).id; renderFxLib(); renderFxForm(); };
+$('fxDup').onclick = () => { if (selFx) { selFx = lib.duplicate(selFx).id; renderFxLib(); renderFxForm(); } };
+$('fxDel').onclick = () => { if (lib.items.length > 1 && confirm('Excluir este efeito da biblioteca? (slots que já o usam não mudam)')) { lib.remove(selFx); selFx = lib.items[0].id; renderFxLib(); renderFxForm(); } };
+$('fxExp').onclick = () => dl('cubebaby-efeitos.json', lib.exportJson());
+$('fxImp').onchange = async (e) => { try { lib.importJson(await e.target.files[0].text()); renderFxLib(); toast('Efeitos importados', 'ok'); } catch (err) { log('block', err.message); } };
+$('btnSaveSlots').onclick = () => { store.save(); toast('Slots salvos neste navegador', 'ok'); };
 $('selProfile').onchange = (e) => { profileId = e.target.value; detectLoaded(); renderProfiles(); renderPageBar(); renderPedalState(); };
 $('pNew').onclick = () => { const n = prompt('Nome do perfil'); if (n) { profileId = store.create(n).id; renderProfiles(); } };
 $('pDup').onclick = () => { profileId = store.duplicate(profileId).id; renderProfiles(); };
@@ -303,7 +330,6 @@ $('irRestore').onclick = () => { const slot = +$('irSlot').value - 1; if (!link.
 function dl(name, data, type = 'application/json') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); }
 $('logClear').onclick = () => { $('log').innerHTML = ''; logLines.length = 0; };
 $('logExp').onclick = () => dl('cubebaby-log.txt', logLines.join('\n'), 'text/plain');
-renderMode(); renderProfiles(); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');
 
 // ---------- Medidor de nivel (audio USB) ----------
 const meter = new LevelMeter(({ rmsDb, peakDb }) => {
@@ -344,17 +370,28 @@ function closeModal() { if ($('modal').classList.contains('hidden')) return; $('
 $('modalX').onclick = closeModal; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
 // ---------- Afinador (pop-up que bloqueia a tela; usa o audio USB da pedaleira) ----------
+const GAUGE_PT = (deg, r) => { const a = ((deg - 90) * Math.PI) / 180; return [(150 + r * Math.cos(a)).toFixed(1), (150 + r * Math.sin(a)).toFixed(1)]; };
+function gaugeSvg() {
+  let ticks = ''; for (let c = -50; c <= 50; c += 10) { const d = c * 1.1, [x1, y1] = GAUGE_PT(d, 116), [x2, y2] = GAUGE_PT(d, c === 0 ? 92 : 102); ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c === 0 ? '#4ade80' : '#566070'}" stroke-width="${c === 0 ? 3 : 2}" stroke-linecap="round"/>`; }
+  const [a1, a2] = [GAUGE_PT(-55, 124), GAUGE_PT(55, 124)], [z1, z2] = [GAUGE_PT(-5.5, 124), GAUGE_PT(5.5, 124)];
+  return `<svg class="gauge" id="tnGauge" viewBox="0 0 300 170"><path d="M${a1} A124 124 0 0 1 ${a2}" fill="none" stroke="#242a33" stroke-width="10" stroke-linecap="round"/><path class="zone" d="M${z1} A124 124 0 0 1 ${z2}" fill="none" stroke-width="10"/>${ticks}
+    <text x="34" y="66" fill="#7e8896" font-size="20">♭</text><text x="258" y="66" fill="#7e8896" font-size="20">♯</text>
+    <g class="needle" id="tnNeedle"><line x1="150" y1="150" x2="150" y2="48" stroke="#e8ebef" stroke-width="3" stroke-linecap="round"/></g><circle cx="150" cy="150" r="9" fill="#1b1e25" stroke="#e8ebef" stroke-width="2"/></svg>`;
+}
 let pitch = null;
 async function openTuner() {
   if (!$('modal').classList.contains('hidden')) closeModal();
   fsm.tunerActive = true;
   openModal({ title: 'Afinador', cls: 'tuner-modal', onClose: stopTuner, actions: [{ label: 'Fechar afinador', primary: true }],
-    body: `<div class="tuner-wrap"><div class="tn-ind" id="tnMinus"><i>−</i>soltar</div><div class="tn-circle" id="tnCircle"><div><b id="tnNote">—</b><small id="tnInfo">toque uma corda</small></div></div><div class="tn-ind" id="tnPlus"><i>+</i>apertar</div></div><label class="fld">Entrada de áudio <select id="tnDev"></select></label>` });
+    body: `${gaugeSvg()}<div class="tn-lamps"><div class="tn-lamp" id="tnMinus"><i>−</i>soltar</div><div class="tn-note" id="tnNoteBox"><b id="tnNote">—</b><small id="tnInfo">toque uma corda</small></div><div class="tn-lamp" id="tnPlus"><i>+</i>apertar</div></div>
+    <label class="fld" style="margin-top:14px">Entrada de áudio <select id="tnDev"></select></label><p class="muted">Afinador do site: ouve o áudio USB da pedaleira. O modo afinador da própria pedaleira ainda não pode ser acionado pelo site.</p>` });
   pitch = new PitchListener((n) => {
-    const c = $('tnCircle'); if (!c) return;
-    if (!n) { $('tnNote').textContent = '—'; $('tnInfo').textContent = 'toque uma corda'; c.classList.remove('ok'); $('tnMinus').classList.remove('on'); $('tnPlus').classList.remove('on'); return; }
+    const g = $('tnGauge'); if (!g) return;
+    if (!n) { $('tnNote').textContent = '—'; $('tnInfo').textContent = 'toque uma corda'; g.classList.remove('ok'); $('tnNoteBox').classList.remove('ok'); $('tnNeedle').style.transform = 'rotate(0deg)'; $('tnMinus').classList.remove('on'); $('tnPlus').classList.remove('on'); return; }
+    const ok = Math.abs(n.cents) <= 5;
     $('tnNote').textContent = n.name + n.octave; $('tnInfo').textContent = `${n.freq.toFixed(1)} Hz · ${n.cents > 0 ? '+' : ''}${n.cents} cents`;
-    c.classList.toggle('ok', Math.abs(n.cents) <= 5); $('tnMinus').classList.toggle('on', n.cents > 5); $('tnPlus').classList.toggle('on', n.cents < -5);
+    g.classList.toggle('ok', ok); $('tnNoteBox').classList.toggle('ok', ok); $('tnNeedle').style.transform = `rotate(${Math.max(-50, Math.min(50, n.cents)) * 1.1}deg)`;
+    $('tnMinus').classList.toggle('on', n.cents > 5); $('tnPlus').classList.toggle('on', n.cents < -5);
   });
   try {
     const d = await pitch.devices(); $('tnDev').innerHTML = d.map((x) => `<option value="${x.deviceId}">${x.label || 'entrada'}</option>`).join('');
@@ -364,23 +401,32 @@ async function openTuner() {
   } catch (e) { if ($('tnInfo')) $('tnInfo').textContent = 'Sem acesso ao áudio: ' + e.message; }
 }
 function stopTuner() { pitch?.stop(); pitch = null; fsm.tunerActive = false; }
-$('dTuner').onclick = openTuner;
+$('dTuner').onclick = openTuner; $('dTunerM').onclick = openTuner;
 
-// ---------- Dashboard: acesso rapido (somente consulta) ----------
+// ---------- Tap tempo ----------
+function renderTap(r) {
+  $('tapOut').innerHTML = r ? `<b>${r.bpm} BPM</b> · ${r.ms} ms · passo do delay ≈ ${delayStepFromMs(r.ms)} de 31 <span class="muted">(escala estimada, a calibrar)</span>` : 'Toque no TAP pelo menos 2 vezes.';
+}
+$('tapBtn').onclick = () => renderTap(tapper.tap(performance.now()));
+
+// ---------- Dashboard: acesso rapido ----------
 const PRESET_LABELS = [['type', 'Tipo (amp)'], ['gain', 'Ganho'], ['tone', 'Tom'], ['reverb', 'Reverb'], ['feedback', 'Feedback do delay'], ['volume', 'Volume'], ['time', 'Tempo do delay'], ['mix', 'Mix do delay'], ['modulation', 'Modulação'], ['cabinet', 'Cabinet (IR)']];
 const kv = (rows) => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
+const NO_CMD = '<p class="muted">O site ainda <b>não consegue acionar</b> isso na pedaleira: não existe comando conhecido (troca de programa MIDI foi testada e a pedaleira ignorou). Próximo passo: capturar o que o CubeSuite oficial envia.</p>';
 function renderDash() {
   const presets = lastRead ? decodePresetBank(lastRead.bank) : null;
-  $('dPresets').innerHTML = ['A', 'B', 'C'].map((l, i) => `<button class="qbtn big3" data-i="${i}"><small>Preset</small><b>${l}</b><span>${presets ? `amp ${presets[i].type} · ganho ${presets[i].gain} · cab ${presets[i].cabinet}` : 'leia a pedaleira'}</span></button>`).join('');
-  $('dPresets').querySelectorAll('.qbtn').forEach((b) => (b.onclick = () => {
-    const i = +b.dataset.i; if (!presets) return openModal({ title: 'Preset ' + 'ABC'[i], body: '<p class="muted">Conecte e leia a pedaleira (aba Conexão) para ver os valores.</p>', actions: [{ label: 'Fechar' }] });
-    openModal({ title: 'Preset ' + 'ABC'[i], body: kv(PRESET_LABELS.map(([k, t]) => [t, presets[i][k]])) + '<p class="muted">Somente consulta. Para editar use a aba Pedaleira.</p>', actions: [{ label: 'Fechar', primary: true }] });
+  $('dPresets').innerHTML = ['A', 'B', 'C'].map((l, i) => `<button class="stomp" data-i="${i}"><i></i><b>${l}</b><small>${presets ? 'amp ' + presets[i].type : 'preset'}</small></button>`).join('');
+  $('dNote').textContent = presets ? '' : 'Leia a pedaleira (Configuração › Conexão) para ver os valores de cada preset.';
+  $('dPresets').querySelectorAll('.stomp').forEach((b) => (b.onclick = () => {
+    const i = +b.dataset.i;
+    openModal({ title: 'Preset ' + 'ABC'[i], body: (presets ? kv(PRESET_LABELS.map(([k, t]) => [t, presets[i][k]])) : '<p class="muted">Leia a pedaleira para ver os valores.</p>') + NO_CMD, actions: [{ label: 'Fechar', primary: true }] });
   }));
   const prof = store.get(profileId);
-  $('dSlots').innerHTML = !prof ? '' : PAGES.map((pg) => `<div class="qcol"><h4>${pg.gesture}</h4>${pg.slots.map((n, i) => { const sl = prof.slots[n - 1]; return `<button class="qbtn" data-n="${n}"><small>${pg.gesture} · ${'ABC'[i]}</small><b>${sl.name}</b><span>slot ${n} · ${sl.category}</span></button>`; }).join('')}</div>`).join('');
-  $('dSlots').querySelectorAll('.qbtn').forEach((b) => (b.onclick = () => {
-    const sl = store.get(profileId).slots[+b.dataset.n - 1];
-    openModal({ title: `Slot ${sl.slot} — ${sl.name}`, body: (sl.description ? `<p class="muted">${sl.description}</p>` : '') + kv([['Amp (tipo)', sl.type], ['Ganho', sl.gain], ['Tom', sl.tone], ['Modulação', sl.mod], ['Reverb', sl.reverb], ['Delay (tempo/fb/mix)', `${sl.delayTime} / ${sl.delayFb} / ${sl.delayMix}`], ['IR (cab)', sl.irSlot], ['Volume', sl.volume ?? 'do original'], ['Fidelidade', sl.fidelity == null ? 'nativo' : sl.fidelity + '%']]) + '<p class="muted">Somente consulta. Para editar use a aba Editor.</p>', actions: [{ label: 'Fechar', primary: true }] });
+  $('dSlots').innerHTML = !prof ? '' : PAGES.map((pg) => `<div class="qcol"><h4>${pg.gesture}</h4>${[0, 1, 2].map((i) => { const n = pg.slots[i]; if (!n) return `<div class="qbtn static"><small>${pg.gesture} · C</small><b>Tap tempo</b><span>liga/desliga com o C longo</span></div>`; const sl = prof.slots[n - 1]; return `<button class="qbtn" data-n="${n}" style="border-left:3px solid ${sl.color}"><small>${pg.gesture} · ${'ABC'[i]}</small><b>${sl.name}</b><span>slot ${n} · ${sl.category}</span></button>`; }).join('')}</div>`).join('');
+  $('dSlots').querySelectorAll('button.qbtn').forEach((b) => (b.onclick = () => {
+    const n = +b.dataset.n, sl = store.get(profileId).slots[n - 1];
+    openModal({ title: `Slot ${n} — ${sl.name}`, body: (sl.description ? `<p class="muted">${sl.description}</p>` : '') + kv([['Amp (tipo)', sl.type], ['Ganho', sl.gain], ['Tom', sl.tone], ['Modulação', sl.mod], ['Reverb', sl.reverb], ['Delay (tempo/fb/mix)', `${sl.delayTime} / ${sl.delayFb} / ${sl.delayMix}`], ['IR (cab)', sl.irSlot], ['Volume', sl.volume ?? 'do original'], ['Fidelidade', sl.fidelity == null ? 'nativo' : sl.fidelity + '%']]) + '<p class="muted">“Carregar página” grava os slots desta página nos presets A/B/C da pedaleira (com confirmação). Escolher o slot na pedaleira ainda depende dos pedais físicos.</p>',
+      actions: [{ label: 'Fechar' }, { label: 'Carregar página na pedaleira', primary: true, onClick: () => { selSlot = n; if (!lastRead) toast('Leia a pedaleira primeiro (Configuração › Conexão).', 'bad'); else loadPage(pageOfSlot(n)); } }] });
   }));
 }
 // Edit / Live preset: a pedaleira muda de modo por conta propria; o dashboard so orienta e, no Edit, le e guarda uma copia.
@@ -394,5 +440,7 @@ async function saveEditedBank() {
     log('info', `Banco relido após edição na pedaleira (${diff} bytes diferentes) e guardado como cópia local.`); toast(diff ? `Edição salva: ${diff} bytes mudaram` : 'Lido: nada mudou desde a última leitura', 'ok');
   } catch (e) { log('block', 'Não foi possível ler: ' + e.message); }
 }
-$('dEdit').onclick = () => openModal({ title: 'Modo EDIT PRESET', body: '<p>Coloque a pedaleira em <b>EDIT</b> e ajuste os presets direto nela (knobs).</p><p class="muted">Quando terminar, clique em <b>Salvar</b>: o dashboard lê o banco A/B/C da pedaleira e guarda uma cópia. O dashboard não altera nada na pedaleira.</p>', actions: [{ label: 'Sair' }, { label: 'Salvar', primary: true, onClick: saveEditedBank }] });
-$('dLive').onclick = () => openModal({ title: 'Modo LIVE PRESET', body: '<p>Coloque a pedaleira em <b>LIVE</b> para tocar com os presets como estão.</p><p class="muted">Neste modo não há o que salvar aqui.</p>', actions: [{ label: 'Sair', primary: true }] });
+$('dEdit').onclick = () => openModal({ title: 'Modo EDIT PRESET', body: NO_CMD + '<p>Coloque a pedaleira em <b>EDIT</b> e ajuste os presets direto nela (knobs).</p><p class="muted">Quando terminar, clique em <b>Salvar</b>: o dashboard lê o banco A/B/C da pedaleira e guarda uma cópia. O dashboard não altera nada na pedaleira.</p>', actions: [{ label: 'Sair' }, { label: 'Salvar', primary: true, onClick: saveEditedBank }] });
+$('dLive').onclick = () => openModal({ title: 'Modo LIVE PRESET', body: NO_CMD + '<p>Coloque a pedaleira em <b>LIVE</b> para tocar com os presets como estão.</p><p class="muted">Neste modo não há o que salvar aqui.</p>', actions: [{ label: 'Sair', primary: true }] });
+
+renderMode(); renderProfiles(); renderFxLib(); renderFxForm(); renderFxTable(); renderTap(null); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');

@@ -8,7 +8,7 @@ export const SWITCHES = ['A', 'B', 'C'];
 export const GESTURE_SLOT = {
   single: { A: 1, B: 2, C: 3 },
   double: { A: 4, B: 5, C: 6 },
-  long: { A: 7, B: 8, C: 9 },
+  long: { A: 7, B: 8 }, // C longo = liga/desliga o modo tap tempo (nao e slot)
 };
 
 export const MODES = { ORIGINAL: 'ORIGINAL', MODIFICADO: 'MODIFICADO' };
@@ -19,6 +19,7 @@ export class FootswitchFSM {
     this.onEvent = onEvent;
     this.mode = MODES.ORIGINAL;
     this.tunerActive = false;
+    this.tapMode = false; // modo tap tempo (C longo): os toques em C so marcam o tempo do delay
     this.activeSlot = null;
     this.sw = Object.fromEntries(SWITCHES.map((k) => [k, this._blank()]));
     this.combo = null; // {keys:[a,b], start, fired}
@@ -47,6 +48,7 @@ export class FootswitchFSM {
         this.combo = { keys, start: Math.max(this.sw[other].downAt, now), fired: false, name };
       }
     }
+    if (this.tapMode && this.mode === MODES.MODIFICADO && key === 'C' && !this.combo) { s.tapHeld = true; s.taps = 0; this._emit({ type: 'tap', at: now }); }
   }
 
   release(key, now) {
@@ -62,6 +64,7 @@ export class FootswitchFSM {
       if (!this.sw[otherKey].down) { this.sw[otherKey].inCombo = false; this.combo = null; }
       return;
     }
+    if (s.tapHeld) { s.tapHeld = false; s.longFired = false; s.taps = 0; return; }
     if (s.inCombo) { s.inCombo = false; return; }
     if (s.longFired) { s.longFired = false; return; }
     s.taps += 1;
@@ -93,7 +96,7 @@ export class FootswitchFSM {
     // A+B longo: alterna ORIGINAL <-> MODIFICADO (nao liga/desliga Bluetooth).
     if (name === 'A+B' && kind === 'long') {
       this.mode = this.mode === MODES.ORIGINAL ? MODES.MODIFICADO : MODES.ORIGINAL;
-      this.activeSlot = null;
+      this.activeSlot = null; this.tapMode = false;
       this._emit({ type: 'mode', mode: this.mode });
     }
     // B+C longo: afinador nos dois modos (saida silenciada enquanto ativo).
@@ -114,7 +117,9 @@ export class FootswitchFSM {
       this._emit({ type: gesture === 'long' ? 'original-save' : 'original-preset', key, at: now });
       return;
     }
+    if (gesture === 'long' && key === 'C') { this.tapMode = !this.tapMode; this._emit({ type: 'tap-mode', active: this.tapMode, at: now }); return; }
     const slot = GESTURE_SLOT[gesture][key];
+    if (!slot) return;
     this.activeSlot = slot;
     this._emit({ type: 'slot', slot, key, gesture, at: now });
   }

@@ -204,3 +204,59 @@ button.big{padding:14px 28px;font-size:16px;border-radius:14px}
 .tn-ind{display:grid;gap:4px;justify-items:center;color:var(--muted,#8a94a6);font-size:11px}
 .tn-ind i{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;border:2px solid var(--line2,#333);font-style:normal;font-size:30px;transition:all .12s}
 .tn-ind.on i{color:#fff;background:#ff5d5d;border-color:#ff5d5d;box-shadow:0 0 20px rgba(255,93,93,.5)}
+
+/* ===== Layout com menu lateral ===== */
+.shell{display:grid;grid-template-columns:72px 1fr;min-height:100vh}
+.side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 0;border-right:1px solid var(--line);background:rgba(10,12,15,.7)}
+.side .logo{margin-bottom:16px}.grow{flex:1}
+.sidebtn{display:grid;justify-items:center;gap:3px;width:58px;padding:10px 0;border-radius:14px;background:none;border:1px solid transparent;color:var(--mut);cursor:pointer;font:inherit;font-size:10px;transition:all var(--t) var(--ease)}
+.sidebtn:hover{color:var(--ink);background:var(--surface)}
+.sidebtn.on{color:var(--acc);background:var(--acc-soft);border-color:var(--acc)}
+.content{min-width:0}.top{position:sticky}
+.dashpage{display:none;gap:16px;animation:enter .45s var(--ease) both}
+body[data-page="dash"] #dash{display:grid}
+#cfg{display:none}body[data-page="cfg"] #cfg{display:block;animation:enter .45s var(--ease) both}
+#cfg .tabs{padding-left:0;padding-right:0;margin-bottom:16px}
+@media(max-width:720px){.shell{grid-template-columns:56px 1fr}.sidebtn{width:46px}}
+
+/* ===== Dashboard ===== */
+.modebanner{display:grid;grid-template-columns:auto 1fr auto;gap:22px;align-items:center}
+.modebanner .mbtext p{margin:4px 0 0}
+@media(max-width:900px){.modebanner{grid-template-columns:1fr}}
+.center{justify-content:center;text-align:center}
+.stomprow{display:flex;align-items:center;justify-content:center;gap:30px;flex-wrap:wrap;padding:14px 0 20px}
+.stomps{display:flex;gap:20px;flex-wrap:wrap;justify-content:center}.vsep{width:1px;height:96px;background:var(--line2)}
+.stomp{position:relative;width:112px;height:112px;border-radius:50%;border:0;cursor:pointer;color:var(--ink);font:inherit;display:grid;place-items:center;
+  background:radial-gradient(circle at 35% 26%,#434a56,#1b1e25 60%,#0c0e12);
+  box-shadow:0 0 0 3px #090b0e,0 0 0 5px #313744,0 14px 26px rgba(0,0,0,.65),inset 0 2px 3px rgba(255,255,255,.14),inset 0 -8px 12px rgba(0,0,0,.6);
+  transition:transform .12s var(--ease),box-shadow .2s}
+.stomp::after{content:"";position:absolute;inset:14px;border-radius:50%;background:repeating-conic-gradient(from 0deg,rgba(255,255,255,.04) 0 6deg,transparent 6deg 12deg);pointer-events:none}
+.stomp:hover{transform:translateY(-2px)}
+.stomp:active{transform:translateY(3px) scale(.97);box-shadow:0 0 0 3px #090b0e,0 0 0 5px #313744,0 5px 10px rgba(0,0,0,.7),inset 0 2px 6px rgba(0,0,0,.7)}
+.stomp i{position:absolute;top:11px;left:50%;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:#2a2f38;transition:all .2s}
+.stomp:hover i,.stomp.on i{background:var(--acc);box-shadow:0 0 12px var(--acc)}
+.stomp b{position:relative;z-index:1;font-size:34px;font-weight:700;text-shadow:0 2px 4px #000}
+.stomp small{position:absolute;bottom:16px;font-size:9px;letter-spacing:.1em;color:var(--mut);text-transform:uppercase}
+.stomp.tuner,.stomp.tap{width:96px;height:96px}.stomp.tuner b,.stomp.tap b{font-size:12px;letter-spacing:.1em;text-transform:uppercase}
+.pill-btn{display:inline-flex;align-items:center;gap:9px;padding:10px 20px;border-radius:99px;border:1px solid var(--line2);background:linear-gradient(#232831,#15181d);color:var(--ink);cursor:pointer;font:inherit;font-weight:600;box-shadow:0 4px 10px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.08);transition:all .15s}
+.pill-btn i{width:8px;height:8px;border-radius:50%;background:#2a2f38;transition:all .2s}.pill-btn:hover i{background:var(--acc);box-shadow:0 0 10px var(--acc)}
+.pill-btn:active{transform:translateY(2px)}
+.qbtn{position:relative;background:linear-gradient(#20242c,#14171c);box-shadow:0 6px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.07)}
+.qbtn::before{content:"";position:absolute;top:10px;right:12px;width:7px;height:7px;border-radius:50%;background:#2a2f38;transition:all .2s}.qbtn:hover::before{background:var(--acc);box-shadow:0 0 9px var(--acc)}
+.qbtn.static{opacity:.75;cursor:default}.qbtn.static:hover{transform:none;border-color:var(--line);box-shadow:none}
+.tapout{margin:12px 0;font-size:15px}.tapout b{color:var(--acc);font-size:22px}
+.fxlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:10px;max-height:260px;overflow:auto}
+.fxitem{text-align:left;padding:10px 12px;border-radius:12px;background:var(--raised);border:1px solid var(--line);color:var(--ink);cursor:pointer;font:inherit;transition:all .2s var(--ease)}
+.fxitem:hover{border-color:var(--acc)}.fxitem.sel{border-color:var(--acc);background:var(--acc-soft)}
+.fxitem small{display:block;color:var(--mut);font-size:11px}
+
+/* ===== Afinador com mostrador ===== */
+.gauge{width:100%;max-width:380px;display:block;margin:0 auto}
+.gauge .needle{transform-origin:150px 150px;transition:transform .18s var(--ease)}
+.gauge .zone{stroke:#2f6b4a;transition:stroke .15s}.gauge.ok .zone{stroke:#4ade80;filter:drop-shadow(0 0 6px #4ade80)}
+.tn-note{text-align:center;margin-top:-4px}.tn-note b{font-size:72px;line-height:1;letter-spacing:-.02em}.tn-note small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.tn-note.ok b{color:#4ade80;text-shadow:0 0 24px rgba(74,222,128,.5)}
+.tn-lamps{display:flex;justify-content:space-between;align-items:center;padding:0 6px;margin-top:-30px}
+.tn-lamp{display:grid;justify-items:center;gap:5px;color:var(--mut);font-size:11px}
+.tn-lamp i{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;font-style:normal;font-size:26px;font-weight:700;background:radial-gradient(circle at 35% 26%,#434a56,#1b1e25 60%,#0c0e12);box-shadow:0 0 0 2px #090b0e,0 0 0 4px #313744,0 8px 14px rgba(0,0,0,.55);transition:all .12s}
+.tn-lamp.on i{color:#fff;background:radial-gradient(circle at 35% 26%,#ff8c8c,#e03a3a 65%,#8a1a1a);box-shadow:0 0 0 2px #090b0e,0 0 0 4px #e03a3a,0 0 22px rgba(255,93,93,.6)}

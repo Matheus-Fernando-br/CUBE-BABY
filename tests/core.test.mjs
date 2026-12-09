@@ -15,7 +15,7 @@ test('ORIGINAL: toque simples A -> preset', () => {
   const { f, ev } = mk(); tap(f, 'A', 0); run(f, 0, 400);
   assert.equal(ev.at(-1).type, 'original-preset');
 });
-test('MODIFICADO: single/double/long -> slots 1..9', () => {
+test('MODIFICADO: single/double/long -> slots 1..8', () => {
   const { f, ev } = mk(); f.mode = MODES.MODIFICADO;
   tap(f, 'B', 0); run(f, 0, 500);
   tap(f, 'C', 1000); tap(f, 'C', 1150); run(f, 1000, 1700);
@@ -60,10 +60,10 @@ test('IR: converte WAV 16-bit stereo p/ 4096 B', () => {
   assert.ok(v.ok && v.warnings.length >= 3);
   assert.equal(convertIr(wav).length, 4096);
 });
-test('perfis: 9 slots, duplicar, exportar/importar', () => {
+test('perfis: 8 slots, duplicar, exportar/importar', () => {
   const mem = new Map(); const st = new ProfileStore({ getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) });
-  const p = st.profiles[0]; assert.equal(p.slots.length, 9);
-  const c = st.duplicate(p.id); st.swapSlots(c.id, 1, 9); assert.equal(st.get(c.id).slots[0].slot, 1);
+  const p = st.profiles[0]; assert.equal(p.slots.length, 8);
+  const c = st.duplicate(p.id); st.swapSlots(c.id, 1, 8); assert.equal(st.get(c.id).slots[0].slot, 1);
   const json = st.exportJson(); st.importJson(json); assert.ok(st.profiles.length >= 4);
 });
 test('backup: incompleto é recusado; completo verifica SHA-256', async () => {
@@ -77,4 +77,18 @@ test('efeitos não nativos são marcados', () => {
   assert.equal(effectStatus('octaver').native, false);
   assert.equal(effectStatus('delay').native, true);
   assert.ok(validateSlot({ ...newSlot(1), reservedEffect: 'wah' }).some((m) => /não disponível/.test(m)));
+});
+
+test('C longo liga o tap tempo; toques em C so marcam o tempo e nao trocam de slot; C longo desliga', () => {
+  const { f, ev } = mk(); f.mode = MODES.MODIFICADO;
+  f.press('C', 0); run(f, 0, 800); f.release('C', 850); // liga
+  assert.equal(f.tapMode, true);
+  for (const t of [1000, 1300, 1600]) { f.press('C', t); f.release('C', t + 40); }
+  run(f, 1600, 2400);
+  assert.equal(ev.filter((e) => e.type === 'tap').length, 3);
+  assert.equal(ev.filter((e) => e.type === 'slot').length, 0);
+  f.press('A', 3000); f.release('A', 3040); run(f, 3000, 3500); // slots continuam funcionando
+  assert.equal(ev.filter((e) => e.type === 'slot').at(-1).slot, 1);
+  f.press('C', 4000); run(f, 4000, 4800); f.release('C', 4850);
+  assert.equal(f.tapMode, false);
 });

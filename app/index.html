@@ -7,23 +7,20 @@
 <title>Cube Baby MB V13 — Dashboard local</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-mode="ORIGINAL">
-
+<body data-mode="ORIGINAL" data-page="dash">
+<div class="shell">
+<aside class="side">
+  <span class="logo"></span>
+  <button class="sidebtn on" data-page="dash" title="Dashboard"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Dashboard</span></button>
+  <span class="grow"></span>
+  <button class="sidebtn" data-page="cfg" title="Configuração"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Config.</span></button>
+</aside>
+<div class="content">
 <header class="top">
-  <div class="brand"><span class="logo"></span><h1>Cube Baby <small>MB V13</small></h1></div>
-
-  <button class="homebtn" id="btnHome" title="Dashboard central"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Dashboard</span></button>
-
-  <div class="seg" id="modeSeg" role="tablist" aria-label="Modo">
-    <span class="thumb"></span>
-    <button data-m="ORIGINAL" role="tab">Original</button>
-    <button data-m="MODIFICADO" role="tab">Modificado</button>
-  </div>
-
+  <div class="brand"><h1>Cube Baby <small>MB V13</small></h1></div>
   <div class="pedalviz" id="pedalviz" title="Indicação no dashboard (a pedaleira real não permite controlar os próprios LEDs)">
     <span class="led" data-l="A"></span><span class="led" data-l="B"></span><span class="led" data-l="C"></span><span class="sep"></span><span class="led charge" id="ledCharge"></span>
   </div>
-
   <div class="status">
     <span id="connBadge" class="pill off">desconectada</span>
     <label class="switch" title="Com o interruptor ligado nada é gravado na pedaleira">
@@ -32,56 +29,50 @@
   </div>
 </header>
 
+<main>
+<!-- ============ DASHBOARD ============ -->
+<section id="dash" class="dashpage">
+  <div class="card modebanner" id="modeBanner">
+    <div class="seg" id="modeSeg" role="tablist" aria-label="Modo"><span class="thumb"></span><button data-m="ORIGINAL" role="tab">Original</button><button data-m="MODIFICADO" role="tab">Modificado</button></div>
+    <div class="mbtext"><b id="mbTitle"></b><p id="mbText" class="muted"></p></div>
+    <ol id="mbSteps"></ol>
+  </div>
+
+  <div class="card" data-only="ORIGINAL">
+    <div class="stomprow">
+      <button class="stomp tuner" id="dTuner"><i></i><b>Afinador</b></button>
+      <span class="vsep"></span>
+      <div id="dPresets" class="stomps"></div>
+    </div>
+    <div class="row center"><button class="pill-btn" id="dEdit"><i></i>Edit preset</button><button class="pill-btn" id="dLive"><i></i>Live preset</button></div>
+    <p class="muted center" id="dNote"></p>
+  </div>
+
+  <div class="card" data-only="MODIFICADO">
+    <div class="stomprow"><button class="stomp tuner" id="dTunerM"><i></i><b>Afinador</b></button></div>
+    <div id="dSlots" class="qgrid3"></div>
+  </div>
+
+  <div class="card" data-only="MODIFICADO">
+    <div class="split"><div><h2>Tap tempo do delay</h2><p class="muted">No pedal, o C longo liga o tap tempo e os toques em C marcam o tempo (os slots continuam como estão). Aqui o botão TAP e o simulador fazem o mesmo.</p></div>
+    <button class="stomp tap" id="tapBtn"><i></i><b>TAP</b></button></div>
+    <div id="tapOut" class="tapout muted">Toque no TAP pelo menos 2 vezes.</div>
+    <div class="row"><button disabled id="tapApply" title="Disponível quando o ajuste ao vivo for validado em hardware">Aplicar ao delay (em breve)</button></div>
+  </div>
+</section>
+
+<!-- ============ CONFIGURAÇÃO ============ -->
+<div id="cfg">
 <nav class="tabs" id="tabs">
-  <button data-v="dash" class="on"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Dashboard</button>
-  <button data-v="conn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Conexão</button>
-  <button data-v="pedO" data-only="ORIGINAL"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Pedaleira</button>
-  <button data-v="play" data-only="MODIFICADO"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Pedaleira</button>
-  <button data-v="editor" data-only="MODIFICADO"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Editor</button>
-  <button data-v="ir"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-7 4 14 3-10 2 5 2-2h4"/></svg>IR</button>
+  <button data-v="conn" class="on"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Conexão</button>
+  <button data-v="pedO" data-only="ORIGINAL"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Pedaleira</button>
+  <button data-v="ir" data-only="ORIGINAL"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-7 4 14 3-10 2 5 2-2h4"/></svg>IR</button>
+  <button data-v="play" data-only="MODIFICADO"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Pedaleira</button>
+  <button data-v="editor" data-only="MODIFICADO"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Editor de slots</button>
   <span class="ink"></span>
 </nav>
 
-<main>
-<!-- ============ DASHBOARD ============ -->
-<section id="dash" class="view on">
-  <div class="card modebanner" id="modeBanner">
-  <div><b id="mbTitle"></b><p id="mbText" class="muted"></p></div>
-  <ol id="mbSteps"></ol>
-</div>
-  <div class="card">
-    <div class="split">
-      <div><h2>Acesso rápido</h2><p class="muted">Só consulta: nada aqui altera a pedaleira. Para editar, use as abas.</p></div>
-      <button id="dTuner" class="primary big">Afinador</button>
-    </div>
-  </div>
-  <div class="card" data-only="ORIGINAL">
-    <h2>Presets de fábrica</h2>
-    <div id="dPresets" class="qgrid3"></div>
-    <div class="row"><button id="dEdit">Edit preset</button><button id="dLive">Live preset</button></div>
-  </div>
-  <div class="card" data-only="MODIFICADO">
-    <h2>9 slots</h2>
-    <div id="dSlots" class="qgrid3"></div>
-    <h3>Atalhos A+B e B+C (toque curto)</h3>
-    <div class="row"><button disabled title="Ideia: ciclar as páginas 1 → 2 → 3">A+B · toque curto — em breve</button><button disabled title="Ideia: tap tempo do delay">B+C · toque curto — em breve</button></div>
-    <p class="muted">Ideias: A+B curto = próxima página (1→2→3→1) · B+C curto = tap tempo do delay · ou liga/desliga o IR. Diga qual prefere.</p>
-  </div>
-</section>
-
-<!-- ============ PEDALEIRA (ORIGINAL) ============ -->
-<section id="pedO" class="view">
-  <div class="card" id="bank">
-    <h2>Presets A / B / C</h2>
-    <p class="muted">Leia, salve o backup, desligue <i>Somente leitura</i> e edite. Gravar pede confirmação e confere por leitura de volta.</p>
-    <div id="bankForm" class="bankform muted">Leia a pedaleira para carregar os valores.</div>
-    <div class="row"><button id="btnApply" class="primary" disabled>Gravar na pedaleira</button><button id="bankReset" disabled>Descartar edições</button></div>
-    <div id="bankMsg" class="muted"></div>
-  </div>
-</section>
-
-<!-- ============ CONEXÃO ============ -->
-<section id="conn" class="view">
+<section id="conn" class="view on">
   <div class="card">
     <h2>Conexão</h2>
     <p class="note">Validado na sua unidade: leitura (identidade, banco A/B/C, 8 IRs) e gravação do banco A/B/C com leitura de volta. Firmware e demais escritas seguem bloqueados.</p>
@@ -108,43 +99,48 @@
   </div>
 </section>
 
-<!-- ============ SLOTS / MODO ============ -->
+<section id="pedO" class="view">
+  <div class="card" id="bank">
+    <h2>Presets A / B / C</h2>
+    <p class="muted">Leia, salve o backup, desligue <i>Somente leitura</i> e edite. Gravar pede confirmação e confere por leitura de volta.</p>
+    <div id="bankForm" class="bankform muted">Leia a pedaleira para carregar os valores.</div>
+    <div class="row"><button id="btnApply" class="primary" disabled>Gravar na pedaleira</button><button id="bankReset" disabled>Descartar edições</button></div>
+    <div id="bankMsg" class="muted"></div>
+  </div>
+</section>
+
+<section id="ir" class="view">
+  <div class="card">
+    <h2>Importar IR (WAV)</h2>
+    <p class="muted">Converte e valida o arquivo. Para gravar na pedaleira use o cartão abaixo.</p>
+    <div class="row"><input type="file" id="irFile" accept=".wav"><label class="fld inline">Distância do microfone (%) <input type="number" id="irMic" value="0" min="0" max="100"></label></div>
+    <pre id="irReport" class="out"></pre>
+    <button id="irDl" disabled>Baixar IR convertido (4096 B)</button>
+  </div>
+  <div class="card">
+    <h2>Gravar IR na pedaleira <span class="tagline">apaga e regrava um setor</span></h2>
+    <p class="muted">Grava o IR convertido acima num dos 8 slots de gabinete. O setor é <b>apagado</b> e regravado (32 blocos) e conferido por leitura de volta; se não conferir, o IR anterior é restaurado. Exige backup completo salvo (com os 8 IRs) e <i>Somente leitura</i> desligado.</p>
+    <div class="row">
+      <label class="fld inline">Slot (Cab) <select id="irSlot"></select></label>
+      <label class="switch"><input type="checkbox" id="irAck"><span class="track"></span><span class="lbl">Entendo que o IR atual deste slot será substituído</span></label>
+    </div>
+    <div class="row"><button id="irWrite" class="primary" disabled>Gravar IR no slot</button><button id="irRestore" disabled>Restaurar IR original do slot</button></div>
+    <div id="irMsg" class="muted"></div>
+  </div>
+</section>
+
+<!-- Modificado: Pedaleira = criar/editar efeitos e guardar na biblioteca -->
 <section id="play" class="view">
   <div class="card">
-    <div class="split">
-      <div>
-        <h2>Modo <span id="modeName" class="tagline">Original</span></h2>
-        <p id="slotHint" class="muted"></p>
-      </div>
-      <div class="row">
-        <button id="btnToggleMode">Alternar (A+B longo)</button>
-        <button id="btnOriginal">Voltar ao original</button>
-      </div>
-    </div>
-    <div id="pedalState" class="muted"></div>
+    <div class="split"><div><h2>Biblioteca de efeitos</h2><p class="muted">Crie e edite efeitos aqui. Eles ficam guardados neste navegador; no <b>Editor de slots</b> você escolhe qual vai em cada slot.</p></div>
+    <div class="row"><button id="fxNew" class="primary">Novo efeito</button><button id="fxDup">Duplicar</button><button id="fxDel">Excluir</button><button id="fxExp">Exportar</button><label class="file btn">Importar<input type="file" id="fxImp" accept=".json"></label></div></div>
+    <div id="fxList" class="fxlist"></div>
   </div>
-
   <div class="card">
-    <div class="split">
-      <h2>9 slots · 3 páginas</h2>
-      <div class="row">
-        <select id="selProfile"></select>
-        <button id="pNew">Novo</button><button id="pDup">Duplicar</button><button id="pRen">Renomear</button>
-        <button id="pUp" title="Subir">▲</button><button id="pDown" title="Descer">▼</button><button id="pDel">Excluir</button>
-        <button id="pApprox" title="Cria um perfil com aproximações dos efeitos não nativos">Aproximações</button><button id="pExp">Exportar</button><label class="file btn">Importar<input type="file" id="pImp" accept=".json"></label>
-      </div>
-    </div>
-    <div id="pageBar" class="pages"></div>
-    <div id="slots" class="slots"></div>
-    <div class="row">
-      <button id="btnLoadPage" class="primary" disabled>Carregar página na pedaleira</button>
-      <label class="switch" title="Grava na flash a cada troca de página. Use com moderação.">
-        <input type="checkbox" id="autoApply"><span class="track"></span><span class="lbl">Aplicar ao trocar de página</span>
-      </label>
-    </div>
-    <p class="muted">A pedaleira guarda 3 presets. Carregar uma página grava 3 slots em A/B/C; os pedais físicos A/B/C escolhem entre eles. Toque/duplo/longo existem só no simulador abaixo, porque a pedaleira não envia seus toques ao computador.</p>
+    <h2>Efeito <span id="fxTitle" class="tagline"></span></h2>
+    <div id="fxForm"></div>
+    <div id="fxWarn" class="warn"></div>
   </div>
-
   <div class="card">
     <h2>Simulador de footswitch</h2>
     <div class="fs">
@@ -169,37 +165,35 @@
   <div class="card"><h2>Efeitos</h2><div id="fxTable"></div></div>
 </section>
 
-<!-- ============ EDITOR ============ -->
+<!-- Modificado: Editor de slots = qual efeito vai em cada slot -->
 <section id="editor" class="view">
+  <div class="card">
+    <div class="split">
+      <h2>Slots · 8 no total</h2>
+      <div class="row">
+        <select id="selProfile"></select>
+        <button id="pNew">Novo</button><button id="pDup">Duplicar</button><button id="pRen">Renomear</button>
+        <button id="pUp" title="Subir">▲</button><button id="pDown" title="Descer">▼</button><button id="pDel">Excluir</button>
+        <button id="pApprox" title="Cria um perfil com aproximações dos efeitos não nativos">Aproximações</button><button id="pExp">Exportar</button><label class="file btn">Importar<input type="file" id="pImp" accept=".json"></label>
+      </div>
+    </div>
+    <div id="pageBar" class="pages"></div>
+    <div id="slots" class="slots"></div>
+    <p class="muted">Toque = A/B/C (slots 1–3) · Duplo toque = A/B/C (4–6) · Toque longo: A = slot 7 (oitavador), B = slot 8 (wah), C = tap tempo. A pedaleira guarda 3 presets: carregar uma página grava os slots dela em A/B/C.</p>
+  </div>
   <div class="card">
     <h2>Slot <span id="edTitle"></span></h2>
     <div id="edForm"></div>
+    <div class="row"><button id="btnSaveSlots">Salvar</button><button id="btnLoadPage" class="primary" disabled>Carregar página na pedaleira</button>
+      <label class="switch" title="Grava na flash a cada troca de página. Use com moderação."><input type="checkbox" id="autoApply"><span class="track"></span><span class="lbl">Aplicar ao trocar de página</span></label></div>
+    <div id="pedalState" class="muted"></div>
     <div id="edWarn" class="warn"></div>
   </div>
 </section>
-
-<!-- ============ IR ============ -->
-<section id="ir" class="view">
-  <div class="card">
-    <h2>Importar IR (WAV)</h2>
-    <p class="muted">Converte e valida o arquivo. Para gravar na pedaleira use o cartão abaixo.</p>
-    <div class="row"><input type="file" id="irFile" accept=".wav"><label class="fld inline">Distância do microfone (%) <input type="number" id="irMic" value="0" min="0" max="100"></label></div>
-    <pre id="irReport" class="out"></pre>
-    <button id="irDl" disabled>Baixar IR convertido (4096 B)</button>
-  </div>
-  <div class="card">
-    <h2>Gravar IR na pedaleira <span class="tagline">apaga e regrava um setor</span></h2>
-    <p class="muted">Grava o IR convertido acima num dos 8 slots de gabinete. O setor é <b>apagado</b> e regravado (32 blocos) e conferido por leitura de volta; se não conferir, o IR anterior é restaurado. Exige backup completo salvo (com os 8 IRs) e <i>Somente leitura</i> desligado.</p>
-    <div class="row">
-      <label class="fld inline">Slot (Cab) <select id="irSlot"></select></label>
-      <label class="switch"><input type="checkbox" id="irAck"><span class="track"></span><span class="lbl">Entendo que o IR atual deste slot será substituído</span></label>
-    </div>
-    <div class="row"><button id="irWrite" class="primary" disabled>Gravar IR no slot</button><button id="irRestore" disabled>Restaurar IR original do slot</button></div>
-    <div id="irMsg" class="muted"></div>
-  </div>
-</section>
-
+</div>
 </main>
+</div>
+</div>
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
   <div class="modal-card" id="modalCard"><button class="x" id="modalX" aria-label="Fechar">×</button><h2 id="modalTitle"></h2><div id="modalBody"></div><div class="row modal-actions" id="modalActions"></div></div>
 </div>

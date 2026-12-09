@@ -1,7 +1,10 @@
 // Banco local de perfis (9 slots por perfil). localStorage no navegador; storage injetavel p/ testes.
-import { newSlot, validateSlot, EXAMPLE_PRESETS, migrateLegacySlot, APPROX_SLOTS } from './model.js';
+import { newSlot, validateSlot, EXAMPLE_PRESETS, migrateLegacySlot, APPROX_8, SLOT_COUNT, EFFECT_SEED, newEffect } from './model.js';
 
 const KEY = 'cubebaby.profiles.v1';
+const FX_KEY = 'cubebaby.effects.v1';
+const REMAP_9_TO_8 = [2, 3, 4, 5, 6, 7, 0, 1]; // 9 slots antigos -> 8 (octaver e wah vao para 7 e 8)
+const to8 = (slots) => (slots.length === 9 ? REMAP_9_TO_8.map((i, n) => ({ ...slots[i], slot: n + 1 })) : slots);
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export class ProfileStore {
@@ -15,21 +18,22 @@ export class ProfileStore {
     let migrated = false;
     for (const p of this.profiles) if (p.scale !== 'native') { p.slots = p.slots.map((x) => migrateLegacySlot(x)); p.scale = 'native'; migrated = true; }
     if (!this.profiles.length) this.profiles = [this.createExample(false)];
+    for (const p of this.profiles) if (p.slots.length === 9) { p.slots = to8(p.slots); migrated = true; }
     if (migrated) this.save();
   }
   save() { this.storage?.setItem(KEY, JSON.stringify(this.profiles)); }
   createExample(persist = true) {
-    const slots = Array.from({ length: 9 }, (_, i) => ({ ...newSlot(i + 1), ...(EXAMPLE_PRESETS[i] || {}), slot: i + 1 }));
-    const p = { id: uid(), name: 'Exemplo — 9 timbres', scale: 'native', slots, createdAt: Date.now() };
+    const slots = Array.from({ length: SLOT_COUNT }, (_, i) => ({ ...newSlot(i + 1), ...(EXAMPLE_PRESETS[i] || {}), slot: i + 1 }));
+    const p = { id: uid(), name: 'Exemplo — 8 timbres', scale: 'native', slots, createdAt: Date.now() };
     if (persist) { this.profiles.push(p); this.save(); }
     return p;
   }
   createApprox() {
-    const slots = Array.from({ length: 9 }, (_, i) => ({ ...newSlot(i + 1), ...APPROX_SLOTS[i], slot: i + 1 }));
+    const slots = Array.from({ length: SLOT_COUNT }, (_, i) => ({ ...newSlot(i + 1), ...APPROX_8[i], slot: i + 1 }));
     const p = { id: uid(), name: 'Aproximações (efeitos não nativos)', scale: 'native', slots, createdAt: Date.now() };
     this.profiles.push(p); this.save(); return p;
   }
-  create(name) { const p = { id: uid(), name, scale: 'native', slots: Array.from({ length: 9 }, (_, i) => newSlot(i + 1)), createdAt: Date.now() }; this.profiles.push(p); this.save(); return p; }
+  create(name) { const p = { id: uid(), name, scale: 'native', slots: Array.from({ length: SLOT_COUNT }, (_, i) => newSlot(i + 1)), createdAt: Date.now() }; this.profiles.push(p); this.save(); return p; }
   get(id) { return this.profiles.find((p) => p.id === id); }
   rename(id, name) { this.get(id).name = name; this.save(); }
   duplicate(id) { const s = this.get(id); const c = { ...structuredClone(s), id: uid(), name: s.name + ' (cópia)', createdAt: Date.now() }; this.profiles.push(c); this.save(); return c; }
@@ -39,5 +43,24 @@ export class ProfileStore {
   updateSlot(id, n, patch) { Object.assign(this.get(id).slots[n - 1], patch); this.save(); }
   validate(id) { return this.get(id).slots.map((s) => ({ slot: s.slot, issues: validateSlot(s) })); }
   exportJson() { return JSON.stringify({ format: 'cubebaby-profiles', version: 1, profiles: this.profiles }, null, 2); }
-  importJson(txt) { const d = JSON.parse(txt); if (d.format !== 'cubebaby-profiles') throw new Error('arquivo inválido'); for (const p of d.profiles) { if (p.slots?.length !== 9) throw new Error('perfil sem 9 slots'); this.profiles.push({ ...p, scale: 'native', slots: p.scale === 'native' ? p.slots : p.slots.map((x) => migrateLegacySlot(x)), id: uid() }); } this.save(); }
+  importJson(txt) { const d = JSON.parse(txt); if (d.format !== 'cubebaby-profiles') throw new Error('arquivo inválido'); for (const p of d.profiles) { if (![8, 9].includes(p.slots?.length)) throw new Error('perfil sem 8 slots'); this.profiles.push({ ...p, scale: 'native', slots: to8(p.scale === 'native' ? p.slots : p.slots.map((x) => migrateLegacySlot(x))), id: uid() }); } this.save(); }
 }
+
+// Biblioteca de efeitos (criados na aba Pedaleira do modo Modificado; escolhidos no Editor de slots). Local por enquanto.
+export class EffectLibrary {
+  constructor(storage = globalThis.localStorage) {
+    this.storage = storage; this.items = [];
+    try { this.items = JSON.parse(storage?.getItem(FX_KEY) || '[]'); } catch { this.items = []; }
+    if (!this.items.length) { this.items = EFFECT_SEED.map((e) => ({ ...newEffect(e), id: uid() })); this.save(); }
+  }
+  save() { this.storage?.setItem(FX_KEY, JSON.stringify(this.items)); }
+  get(id) { return this.items.find((e) => e.id === id); }
+  add(patch = {}) { const e = { ...newEffect(patch), id: uid() }; this.items.push(e); this.save(); return e; }
+  update(id, patch) { Object.assign(this.get(id), patch); this.save(); }
+  duplicate(id) { const c = { ...structuredClone(this.get(id)), id: uid(), name: this.get(id).name + ' (cópia)' }; this.items.push(c); this.save(); return c; }
+  remove(id) { this.items = this.items.filter((e) => e.id !== id); this.save(); }
+  exportJson() { return JSON.stringify({ format: 'cubebaby-effects', version: 1, effects: this.items }, null, 2); }
+  importJson(txt) { const d = JSON.parse(txt); if (d.format !== 'cubebaby-effects') throw new Error('arquivo inválido'); for (const e of d.effects) this.items.push({ ...newEffect(e), id: uid() }); this.save(); }
+}
+// Aplica um efeito da biblioteca a um slot (copia os parametros e guarda a origem)
+export function slotFromEffect(slotNumber, fx) { const { id, ...rest } = fx; return { ...newSlot(slotNumber), ...rest, slot: slotNumber, effectId: id }; }

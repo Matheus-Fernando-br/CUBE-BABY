@@ -75,7 +75,7 @@ export function migrateLegacySlot(s) {
     irSlot: clamp(s.irSlot ?? 0, 0, 8), volume: s.volume == null ? null : sc(s.volume, 127) };
 }
 
-export const EXAMPLE_PRESETS = [
+const EXAMPLE_9 = [
   { name: 'Oitavador (reservado)', category: 'reservado', reservedEffect: 'octaver', type: 2, gain: 4, tone: 9, description: 'Octaver não existe no DSP; slot reservado/aproximação por drive.' },
   { name: 'Wah (reservado)', category: 'reservado', reservedEffect: 'wah', type: 3, gain: 5, tone: 12, description: 'Wah não existe no DSP; TONE alto como aproximação estática.' },
   { name: 'Chorus cristalino', category: 'clean', type: 1, gain: 2, tone: 9, mod: 3, reverb: 4 },
@@ -86,6 +86,10 @@ export const EXAMPLE_PRESETS = [
   { name: 'Rock crunch', category: 'rock', type: 4, gain: 5, tone: 9, reverb: 3, irSlot: 1 },
   { name: 'Texturas psicodélicas', category: 'ambiente', type: 2, gain: 3, tone: 7, mod: 14, delayTime: 20, delayFb: 80, delayMix: 65, reverb: 11 },
 ];
+
+// 8 slots: A/B/C do toque, A/B/C do duplo toque, A (oitavador) e B (wah) do toque longo; o C longo e o tap tempo (nao e slot).
+export const EXAMPLE_PRESETS = [2, 3, 4, 5, 6, 7, 0, 1].map((i) => EXAMPLE_9[i]);
+export const SLOT_COUNT = 8;
 
 // Nomes dos 9 preamps (fonte: listagem de varejo). A ORDEM em relacao ao indice 0..8 NAO esta confirmada: ajuste ouvindo.
 export const PREAMP_NAMES = ['US Gold 50 B', 'UK Gold Clean', 'Cali MK3 Clean', 'Power-Zone Dist', 'Power-Zone Clean', 'US Gold 100 Clean', 'Cali JP A', 'Cali JP B', 'Gas Station Clean'];
@@ -102,3 +106,7 @@ export const APPROX_SLOTS = [
   { name: 'Boost limpo', category: 'nativo', fidelity: null, type: 1, gain: 6, tone: 9, mod: 8, reverb: 2, volume: 110, color: '#7aa2ff', description: 'Nativo: preamp limpo com ganho e volume altos para solos.' },
   { name: 'Pad ambiente', category: 'nativo', fidelity: null, type: 1, gain: 2, tone: 8, mod: 11, delayTime: 18, delayFb: 70, delayMix: 60, reverb: 13, color: '#4aa3ff', description: 'Nativo: limpo com phaser, delay longo e muito reverb.' },
 ];
+export const APPROX_8 = [0, 2, 4, 7, 8, 5, 6, 1].map((i) => APPROX_SLOTS[i]);
+// Biblioteca inicial de efeitos (todos os disponiveis para escolher em cada slot)
+export const EFFECT_SEED = [...EXAMPLE_9, ...APPROX_SLOTS];
+export function newEffect(patch = {}) { const { slot, ...rest } = newSlot(1); return { ...rest, name: 'Novo efeito', ...patch }; }
