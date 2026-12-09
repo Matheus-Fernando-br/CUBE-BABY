@@ -8,6 +8,7 @@ export const PORT_HINT = /cube|cuvave|m-?vave|sinco/i;
 export const VALIDATED_READ_COMMANDS = [];
 export const WRITE_UNLOCKED = false; // so vira true quando a analise do protocolo for comprovada (ver docs/)
 
+import { classifyOutgoing } from './protocol.js';
 export const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(' ');
 
 export function classifyPort(name = '') {
@@ -24,19 +25,22 @@ export function checkIdentity({ midiName, usbVid, usbPid, signatureSeen, boardRe
   return { ok: reasons.length === 0, reasons };
 }
 
-// Retorna {allowed, reason}. Qualquer envio exige: allowlist, identidade, backup completo, confirmacao do usuario.
+// Retorna {allowed, reason}. LEITURA (nameVersion / readMemory <=128 B) so passa com porta reconhecida (ou confirmacao)
+// e nunca altera o aparelho. QUALQUER outra coisa (escrita/erase/desconhecido) esta travada por WRITE_UNLOCKED=false.
 export function authorizeSend(bytes, ctx) {
   const reason = (r) => ({ allowed: false, reason: r });
-  if (ctx.readOnly) return reason('modo somente leitura ativo');
-  if (!ctx.identity?.ok) return reason('identidade do dispositivo nao confere: ' + (ctx.identity?.reasons || []).join('; '));
-  const key = hex(bytes);
-  const isRead = VALIDATED_READ_COMMANDS.includes(key);
-  if (!isRead && !WRITE_UNLOCKED) return reason('comando nao esta na allowlist de leitura validada e a escrita esta travada');
-  if (!isRead) {
-    if (!ctx.backupComplete) return reason('backup obrigatorio incompleto');
-    if (!ctx.userConfirmed) return reason('falta confirmacao explicita do usuario');
+  const c = classifyOutgoing(bytes);
+  if (c.kind === 'invalid') return reason('mensagem invalida: ' + c.error);
+  if (c.kind === 'read') {
+    if (!ctx.portMatches && !ctx.userConfirmed) return reason('porta nao reconhecida como SINCO-CubeBaby; confirme manualmente');
+    return { allowed: true, mode: 'read' };
   }
-  return { allowed: true };
+  if (ctx.readOnly) return reason('modo somente leitura ativo');
+  if (!WRITE_UNLOCKED) return reason('escrita travada: protocolo nao validado no hardware (WRITE_UNLOCKED=false)');
+  if (!ctx.identity?.ok) return reason('identidade nao confere: ' + (ctx.identity?.reasons || []).join('; '));
+  if (!ctx.backupComplete) return reason('backup obrigatorio incompleto');
+  if (!ctx.userConfirmed) return reason('falta confirmacao explicita do usuario');
+  return { allowed: true, mode: 'write' };
 }
 
 export function checksum8(bytes) { return bytes.reduce((a, b) => (a + b) & 0x7f, 0); } // PLACEHOLDER: algoritmo real a confirmar

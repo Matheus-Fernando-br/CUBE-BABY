@@ -2,12 +2,12 @@
 
 Ferramenta local para estudar e organizar a CUVAVE/M-VAVE Cube Baby (MB V13) sem tocar no firmware. Leia primeiro: [docs/relatorio-viabilidade.md](docs/relatorio-viabilidade.md).
 
-**Estado honesto:** Nível A (host-managed) parcial. Leitura/escrita SysEx na pedaleira estão **bloqueadas** até o protocolo ser capturado e validado no seu hardware.
+**Estado honesto:** Nível A (host-managed). *Leitura* SysEx implementada (protocolo de terceiros, não validado na sua unidade); *escrita* travada. `app/protocol.js` é porta de [pferreir/cuvave-midi](https://github.com/pferreir/cuvave-midi) (ver a licença do original no repositório).
 
 ## Instalação e uso
 Requisitos: Node 20+ e Chrome/Edge (Web MIDI).
 ```powershell
-npm test          # 10 testes (FSM, segurança, IR, perfis, backup)
+npm test          # 21 testes (FSM, segurança, IR, perfis, backup, codec SysEx, dispositivo simulado)
 npm start         # http://localhost:5173
 npm run diagnose  # relatório somente leitura em backups/diagnostics/
 ```

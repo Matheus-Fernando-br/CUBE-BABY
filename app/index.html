@@ -14,7 +14,7 @@
   <label class="ro"><input type="checkbox" id="readOnly" checked> Somente leitura (diagnóstico)</label>
 </header>
 
-<div class="banner">Nível implementado: <b>A (host-managed)</b>. O protocolo SysEx ainda <b>não foi validado</b> no hardware: leitura/escrita na pedaleira estão <b>bloqueadas</b> por segurança. Perfis de 9 slots vivem no computador.</div>
+<div class="banner">Nível implementado: <b>A (host-managed)</b>. Protocolo SysEx de terceiros (cuvave-midi) <b>não validado na sua unidade</b>: só <b>leitura</b> é permitida; <b>escrita está bloqueada</b>. Perfis de 9 slots vivem no computador.</div>
 
 <main>
 <section id="conn">
@@ -26,13 +26,14 @@
   <label>Revisão da placa (informe) <input id="rev" placeholder="MB V13"></label>
   <p class="muted">Porta de dados = Micro-USB principal (PC/carga). A segunda Micro-USB (PHONE) é só gravação móvel e não expõe MIDI.</p>
   <div class="row">
-    <button id="btnRead" disabled title="Bloqueado até validar o protocolo">Ler da pedaleira</button>
+    <button id="btnRead">Ler da pedaleira</button>
     <button id="btnApply" disabled>Aplicar</button>
     <button id="btnSaveBackup">Salvar backup</button>
     <button id="btnRestore" disabled>Restaurar backup</button>
     <button id="btnOriginal">Voltar ao original</button>
   </div>
   <div id="gate" class="gate"></div>
+  <pre id="readOut" class="muted">Leitura ainda não feita.</pre>
 </section>
 
 <section id="modes">
@@ -52,7 +53,7 @@
     <label>Longo <input type="number" id="tLong" value="700" min="400" max="2000"> ms</label>
   </div>
   <div id="bt"><label><input type="checkbox" id="btToggle" disabled> Bluetooth A2DP</label>
-    <span class="muted">Controle movido para o dashboard. Sem canal de dados confirmado, o interruptor real depende do combo original (modo ORIGINAL) — sem BLE-MIDI neste modelo.</span></div>
+    <span class="muted">Na pedaleira real, o Bluetooth continua sendo ligado/desligado pelo A+B longo do firmware (não dá para remapear sem firmware; não há BLE-MIDI). Este interruptor fica desativado até existir canal de dados comprovado.</span></div>
   <div id="slotHint" class="muted"></div>
 </section>
 

@@ -10,7 +10,7 @@ Convenção: **CONFIRMADO** (dossiê cita fonte/FCC/projetos comunitários) · *
 | Pedaleira detectada no Windows | **NÃO.** `tools/diagnose.ps1` (somente leitura) não achou dispositivo USB com nome/ID Cube/CUVAVE/M-VAVE/SINCO, nem porta de áudio/MIDI USB. O único dispositivo "VID_2A7A&PID_9597" é um **teclado HID**, não a pedaleira. |
 | Provável causa | chave POWER desligada, cabo só-carga, ou cabo na porta PHONE (segunda Micro-USB) em vez da principal. |
 | Repositório "cube baby" | **Não encontrado** em C:\ nem E:\, e `gh`/GitHub não autenticados. Projeto criado em `Documents\cube-baby` (git init, sem remote). Falta a URL do repo. |
-| Leitura/escrita SysEx | **Nada foi enviado ao dispositivo.** Os bytes SysEx não constam no dossiê e não foram inventados; o envio fica bloqueado em código (`app/safety.js`). |
+| Leitura/escrita SysEx | **Nada foi enviado ao dispositivo.** Os bytes SysEx não constam no dossiê; foram portados do projeto público de terceiros `pferreir/cuvave-midi` (ver §11). Só leitura é permitida em código; escrita travada (`app/safety.js`). |
 
 ## 1. Nível realmente implementado
 
@@ -118,3 +118,31 @@ Cabeçalho com selo **ORIGINAL** (cinza) / **MODIFICADO** (laranja com brilho), 
 | Indicação visual do modo | ✔ dashboard |
 | Limitações documentadas | ✔ este arquivo |
 | Nenhum firmware gravado | ✔ |
+
+## 11. Validação (2ª rodada) e protocolo encontrado
+
+**Fonte pública verificada:** [pferreir/cuvave-midi](https://github.com/pferreir/cuvave-midi) (Rust, "Parsing of SysEx messages used by the Cuvave Cube Baby"). Os projetos "CubeControl/ToneHub" citados no dossiê **não foram encontrados** na busca; trate essa citação do dossiê como não verificada.
+
+| Item do protocolo (do cuvave-midi) | Status |
+|---|---|
+| Envelope `F0 · encode7(00 59 · tipo · len24 LE · conteúdo · ~soma(conteúdo)) · F7` | portado e **testado contra os vetores do próprio projeto** (encode/decode/Init) |
+| `0x11` nome/versão · `0x23` ler memória `[tipo, addr u32 LE, len u24 LE]` · `0x22` escrever · `0x21` apagar | portado; leitura habilitada, escrita/apagar **bloqueados** |
+| Presets: tipo 5, endereço 0, 3 × 16 B (A=+0x00, B=+0x10, C=+0x20); campos `type, gain, tone, reverb, fb, volume, time, mix, mod, cab, IR-sec, delay-sec, tone-sec` | portado como **hipótese** (README do projeto indica 0x2C de config; dossiê diz 48 B) |
+| IR em Flash: tipo 0, 0x69000–0x71000 (8 × 4 KiB); leitura em blocos de 128 B | portado como **hipótese** |
+| Revisão MB V13 | **não validada** (o projeto não diz qual placa usou) |
+
+Isso corrige a avaliação anterior: o protocolo **não** é totalmente desconhecido. Continua não validado na sua unidade; por isso a escrita permanece travada.
+
+**Testes (21 passando):** FSM, segurança, IR, perfis, backup, codec SysEx com vetores de referência, e um **dispositivo simulado** que valida a leitura completa (nome + 48 B lido 2× + 8 × 4096 B), abort por timeout, bloqueio de porta desconhecida e bloqueio de qualquer escrita. Interface testada no navegador: A+B longo → MODIFICADO; toque/duplo/longo → slots; B+C longo → afinador; sem erros no console. **Não testado:** Web MIDI com hardware real.
+
+### O que funciona hoje × o que não
+| Pedido | Estado |
+|---|---|
+| Gerenciar o modo MODIFICADO (9 slots, nomes, parâmetros, IR) | **Sim, no computador** (perfis locais, exportar/importar) |
+| ORIGINAL preservado | **Sim** (nada é gravado; firmware intocado) |
+| Ler os 3 presets e 8 IRs e gerar backup | **Implementado, aguardando hardware** (botão *Ler da pedaleira*, só leitura) |
+| Aplicar um slot MODIFICADO na pedaleira | **Não** (escrita travada). Caminho provável: gravar os parâmetros na RAM (tipo 5, 0x80000000) — a validar |
+| A+B na pedaleira alterna ORIGINAL/MODIFICADO e Bluetooth sempre ligado | **Não**: A+B longo = Bluetooth é lógica do firmware; hoje só no simulador. Exige firmware (Nível B/C, sem comprovação) |
+| Footswitch com toque duplo/longo → 9 slots **na pedaleira** | **Não** sem firmware; só no simulador |
+| Oitavador, wah-wah, compressor, flanger etc. | **Não existem no DSP.** Reservar/documentar; wah/octaver reais = pedal externo antes do IN ou processamento no PC (áudio separado) |
+| O que você *pode* variar | Preamp (9), Gain, Tone, Chorus/Phaser (MOD), Delay (TIME/FB/MIX), Reverb, IR (8 slots), seções A/B/C |

@@ -4,6 +4,7 @@ import { ProfileStore } from './store.js';
 import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind } from './model.js';
 import { parseWav, validateIr, convertIr } from './ir.js';
 import { buildBackup } from './backup.js';
+import { decodePresetBank } from './protocol.js';
 
 const $ = (id) => document.getElementById(id);
 const logLines = [];
@@ -50,7 +51,7 @@ function refreshGate() {
   if ($('readOnly').checked) reasons.push('modo somente leitura');
   if (!id.ok) reasons.push(...id.reasons);
   reasons.push('protocolo SysEx não validado (allowlist vazia)');
-  $('gate').textContent = 'Escrita/leitura ativa bloqueada: ' + reasons.join(' · ');
+  $('gate').textContent = 'Restrições: ' + reasons.join(' · ');
   $('connBadge').textContent = link.input || link.output ? 'porta selecionada' : 'desconectada';
   $('connBadge').className = 'badge ' + (link.input ? 'on' : 'off');
 }
@@ -69,9 +70,22 @@ $('btnConnect').onclick = async () => {
 };
 $('selIn').onchange = () => { link.listen($('selIn').value); refreshGate(); };
 $('selOut').onchange = () => link.selectOutput($('selOut').value);
-['btnRead', 'btnApply', 'btnRestore'].forEach((id) => ($(id).onclick = () => log('block', 'Ação bloqueada: protocolo não validado em hardware.')));
+let lastRead = null;
+$('btnRead').disabled = false; $('btnRead').title = 'Somente leitura (nameVersion + readMemory)';
+$('btnRead').onclick = async () => {
+  if (!link.input || !link.output) return log('block', 'Selecione entrada e saída (Detectar portas MIDI).');
+  const manual = !link.portMatches();
+  if (manual && !confirm('A porta não tem o nome SINCO-CubeBaby. Confirma que é a Cube Baby (porta PC)? Serão enviados apenas comandos de LEITURA.')) return;
+  try {
+    lastRead = await link.readAll(manual, (s) => log('info', 'lido: ' + s));
+    const bank = decodePresetBank(lastRead.bank);
+    $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + bank.map((p) => `${p.name}: type=${p.type} gain=${p.gain} tone=${p.tone} rev=${p.reverb} fb=${p.feedback} vol=${p.volume} time=${p.time} mix=${p.mix} mod=${p.modulation} cab=${p.cabinet} secoes(ir/delay/tone)=${p.irSection}/${p.delaySection}/${p.toneSection}`).join('\n');
+    link.backupComplete = true; log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado.');
+  } catch (e) { log('block', 'Leitura falhou: ' + e.message); }
+};
+['btnApply', 'btnRestore'].forEach((id) => ($(id).onclick = () => log('block', 'Ação bloqueada: protocolo não validado em hardware.')));
 $('btnSaveBackup').onclick = async () => {
-  const b = await buildBackup({ sysexLog: link.captured, device: { input: link.input?.name, output: link.output?.name, board: link.boardRevision }, diagnostics: { ua: navigator.userAgent, at: new Date().toISOString() } });
+  const b = await buildBackup({ presetBank48: lastRead?.bank, irSectors: lastRead?.ir || [], sysexLog: link.captured, device: { input: link.input?.name, output: link.output?.name, board: link.boardRevision }, diagnostics: { ua: navigator.userAgent, at: new Date().toISOString() } });
   if (!b.complete) log('info', 'Backup PARCIAL salvo (faltam: ' + b.missing.join(', ') + '). Não habilita escrita.');
   dl(`cubebaby-backup-${Date.now()}.json`, JSON.stringify(b, null, 2));
 };
