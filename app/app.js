@@ -3,8 +3,8 @@ import { FootswitchFSM, MODES, GESTURE_SLOT } from './fsm.js';
 import { ProfileStore } from './store.js';
 import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind } from './model.js';
 import { parseWav, validateIr, convertIr } from './ir.js';
-import { buildBackup } from './backup.js';
-import { decodePresetBank } from './protocol.js';
+import { buildBackup, verifyBackup, bankFromBackup } from './backup.js';
+import { decodePresetBank, encodePresetBank, validateBank, PRESET_FIELDS, PRESET_LIMITS, PRESET_ORDER } from './protocol.js';
 
 const $ = (id) => document.getElementById(id);
 const logLines = [];
@@ -50,7 +50,8 @@ function refreshGate() {
   const reasons = [];
   if ($('readOnly').checked) reasons.push('modo somente leitura');
   if (!id.ok) reasons.push(...id.reasons);
-  reasons.push('protocolo SysEx não validado (allowlist vazia)');
+  if (!link.backupComplete) reasons.push('gravação do banco exige backup completo salvo');
+  reasons.push('erase/IR/firmware sempre bloqueados');
   $('gate').textContent = 'Restrições: ' + reasons.join(' · ');
   $('connBadge').textContent = link.input || link.output ? 'porta selecionada' : 'desconectada';
   $('connBadge').className = 'badge ' + (link.input ? 'on' : 'off');
@@ -80,14 +81,56 @@ $('btnRead').onclick = async () => {
     lastRead = await link.readAll(manual, (s) => log('info', 'lido: ' + s));
     const bank = decodePresetBank(lastRead.bank);
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + bank.map((p) => `${p.name}: type=${p.type} gain=${p.gain} tone=${p.tone} rev=${p.reverb} fb=${p.feedback} vol=${p.volume} time=${p.time} mix=${p.mix} mod=${p.modulation} cab=${p.cabinet} secoes(ir/delay/tone)=${p.irSection}/${p.delaySection}/${p.toneSection}`).join('\n');
-    link.backupComplete = true; log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado.');
+    link.backupComplete = false; bankEdit = null; renderBank(); refreshGate();
+    log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado. Salve o backup para liberar a gravação.');
   } catch (e) { log('block', 'Leitura falhou: ' + e.message); }
 };
-['btnApply', 'btnRestore'].forEach((id) => ($(id).onclick = () => log('block', 'Ação bloqueada: protocolo não validado em hardware.')));
 $('btnSaveBackup').onclick = async () => {
   const b = await buildBackup({ presetBank48: lastRead?.bank, irSectors: lastRead?.ir || [], sysexLog: link.captured, device: { input: link.input?.name, output: link.output?.name, board: link.boardRevision }, diagnostics: { ua: navigator.userAgent, at: new Date().toISOString() } });
   if (!b.complete) log('info', 'Backup PARCIAL salvo (faltam: ' + b.missing.join(', ') + '). Não habilita escrita.');
+  else { link.backupComplete = true; log('info', 'Backup completo salvo: gravação do banco liberada (desmarque Somente leitura).'); refreshGate(); renderBank(); }
   dl(`cubebaby-backup-${Date.now()}.json`, JSON.stringify(b, null, 2));
+};
+
+// ---------- Banco A/B/C (gravação real do banco de 48 B) ----------
+let bankEdit = null; // Uint8Array(48) em edição
+const FIELD_PT = { type: 'Tipo (preamp)', gain: 'Ganho', tone: 'Tom', reverb: 'Reverb', feedback: 'Feedback', volume: 'Volume', time: 'Tempo', mix: 'Mix', modulation: 'Modulação', cabinet: 'Gabinete IR', irSection: 'Seção IR', delaySection: 'Seção delay', toneSection: 'Seção tom' };
+function diffBank(a, b) { const d = []; for (let i = 0; i < 48; i++) if (a[i] !== b[i]) { const k = i % 16; d.push(`${PRESET_ORDER[(i / 16) | 0]}.${PRESET_FIELDS[k] || 'byte' + k}: ${a[i]} → ${b[i]}`); } return d; }
+function renderBank() {
+  const base = lastRead?.bank;
+  if (!base) { $('bankForm').textContent = 'Leia a pedaleira para carregar os valores.'; $('btnApply').disabled = true; $('bankReset').disabled = true; return; }
+  if (!bankEdit) bankEdit = Uint8Array.from(link.lastBank || base);
+  const ref = link.lastBank || base;
+  $('bankForm').innerHTML = PRESET_ORDER.map((n, p) => `<fieldset><legend>Preset ${n}</legend>${PRESET_FIELDS.map((f, k) => `<label class="${bankEdit[p * 16 + k] !== ref[p * 16 + k] ? 'chg' : ''}">${FIELD_PT[f]} <input type="number" data-i="${p * 16 + k}" min="0" max="${PRESET_LIMITS[f]}" value="${bankEdit[p * 16 + k]}"> <span class="muted">0–${PRESET_LIMITS[f]}</span></label>`).join('')}</fieldset>`).join('');
+  $('bankForm').querySelectorAll('input').forEach((el) => (el.onchange = () => { bankEdit[+el.dataset.i] = +el.value; renderBank(); }));
+  const changed = diffBank(ref, bankEdit).length, v = validateBank(bankEdit);
+  $('btnApply').disabled = !changed || !v.ok; $('bankReset').disabled = !changed;
+  $('bankMsg').textContent = !v.ok ? 'Valores fora dos limites: ' + v.errors.join('; ') : changed ? `${changed} alteração(ões) pendente(s). ${link.backupComplete ? '' : 'Salve o backup para gravar. '}${$('readOnly').checked ? 'Desmarque Somente leitura para gravar.' : ''}` : '';
+}
+$('bankReset').onclick = () => { bankEdit = null; renderBank(); };
+$('readOnly').addEventListener('change', renderBank);
+async function commitBank(next, titulo) {
+  if (!lastRead || !link.lastBank) return log('block', 'Leia a pedaleira antes de gravar.');
+  if (!link.backupComplete) return log('block', 'Salve o backup completo antes de gravar (botão Salvar backup).');
+  if ($('readOnly').checked) return log('block', 'Desmarque "Somente leitura" para gravar.');
+  const d = diffBank(link.lastBank, next);
+  if (!d.length) return log('info', 'Nada a gravar: banco igual ao da pedaleira.');
+  if (!confirm(`${titulo}\n\nIsto GRAVA na memória permanente da pedaleira (banco A/B/C). Backup salvo: sim.\n\n${d.join('\n')}\n\nConfirmar?`)) return log('info', 'Gravação cancelada.');
+  try {
+    const r = await link.writeBank(next, true);
+    lastRead.bank = link.lastBank.slice(); bankEdit = null; renderBank();
+    $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + decodePresetBank(lastRead.bank).map((p) => `${p.name}: ${PRESET_FIELDS.map((f) => f + '=' + p[f]).join(' ')}`).join('\n');
+    log('info', `Gravado e verificado por leitura de volta (${d.length} alteração(ões)). Backup original continua válido para restaurar.`);
+  } catch (e) { log('block', 'Gravação falhou: ' + e.message); bankEdit = null; renderBank(); }
+}
+$('btnApply').onclick = () => commitBank(bankEdit, 'Gravar presets editados');
+$('bkFile').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const b = JSON.parse(await f.text()); const v = await verifyBackup(b);
+    if (!v.ok) return log('block', 'Backup inválido: ' + v.reason);
+    await commitBank(bankFromBackup(b), 'Restaurar banco do backup ' + f.name);
+  } catch (err) { log('block', 'Falha ao restaurar: ' + err.message); }
 };
 
 // ---------- Perfis ----------

@@ -146,3 +146,12 @@ Isso corrige a avaliação anterior: o protocolo **não** é totalmente desconhe
 | Footswitch com toque duplo/longo → 9 slots **na pedaleira** | **Não** sem firmware; só no simulador |
 | Oitavador, wah-wah, compressor, flanger etc. | **Não existem no DSP.** Reservar/documentar; wah/octaver reais = pedal externo antes do IN ou processamento no PC (áudio separado) |
 | O que você *pode* variar | Preamp (9), Gain, Tone, Chorus/Phaser (MOD), Delay (TIME/FB/MIX), Reverb, IR (8 slots), seções A/B/C |
+
+
+## 12. Validação em hardware (2026-12-09)
+
+- Pedaleira real (USB VID_301A PID_5555, portas `USB-Midi`, identidade `SINCO-CubeBaby`): identidade `0x11`, banco A/B/C (48 B, lido 2x idêntico) e 8 setores de IR lidos; CubeSuite V2.8.10 oficial também conectou. Falhas anteriores eram de enumeração USB, não do protocolo.
+- Escrita do banco (`0x22`, memória 5, endereço 0, 48 B, precedida de `0x11`): ACK `00 32 01 08 00 00 00 00 7f 01` e leitura de volta idêntica; alterar `C.feedback` 25→26 e restaurar funcionou, banco final idêntico ao backup. Não usa erase.
+- Região LIVE em RAM (memória 5 @ `0x80000000`) lê sempre zero nesta unidade (mesmo em modo LIVE); escritas live **não** testadas.
+- Liberado no dashboard: somente a escrita do banco de 48 B (com backup, confirmação, leitura de volta e reversão). Continuam bloqueados: erase, IR, firmware, qualquer outro endereço.
+- Continua inviável sem firmware: 9 presets internos, remapear A+B/B+C, efeitos inexistentes (oitavador, wah).

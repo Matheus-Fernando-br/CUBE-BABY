@@ -2,12 +2,12 @@
 
 Ferramenta local para estudar e organizar a CUVAVE/M-VAVE Cube Baby (MB V13) sem tocar no firmware. Leia primeiro: [docs/relatorio-viabilidade.md](docs/relatorio-viabilidade.md).
 
-**Estado honesto:** Nível A (host-managed). *Leitura* SysEx implementada (protocolo de terceiros, não validado na sua unidade); *escrita* travada. `app/protocol.js` é porta de [pferreir/cuvave-midi](https://github.com/pferreir/cuvave-midi) (ver a licença do original no repositório).
+**Estado honesto:** Nível A (host-managed). Validado na unidade real (2026-12-09): *leitura* SysEx (identidade, banco A/B/C, 8 IRs) e *gravação do banco de presets A/B/C* (48 B, com ACK e leitura de volta). Erase, IR, firmware e demais escritas seguem bloqueados. `app/protocol.js` é porta de [pferreir/cuvave-midi](https://github.com/pferreir/cuvave-midi) (ver a licença do original no repositório).
 
 ## Instalação e uso
 Requisitos: Node 20+ e Chrome/Edge (Web MIDI).
 ```powershell
-npm test          # 21 testes (FSM, segurança, IR, perfis, backup, codec SysEx, dispositivo simulado)
+npm test          # 28 testes (FSM, segurança, IR, perfis, backup, codec SysEx, dispositivo simulado)
 npm start         # http://localhost:5173
 npm run diagnose  # relatório somente leitura em backups/diagnostics/
 ```
@@ -20,7 +20,7 @@ npm run diagnose  # relatório somente leitura em backups/diagnostics/
 - Nunca use C+Power (recovery) nem firmware de outros modelos (AC/Bass/Tank-G).
 
 ## Restauração
-Hoje nada é gravado, então não há o que restaurar. Quando a escrita for validada, a restauração usará o `backup` JSON (SHA-256) com read-back; o botão *Restaurar* permanece bloqueado até lá.
+A gravação do banco exige: leitura prévia, **Salvar backup** (JSON com SHA-256), desmarcar *Somente leitura* e confirmar a lista de mudanças. Depois lê de volta e reverte sozinho se divergir. *Restaurar backup* grava de volta o banco do JSON (mesmas regras). Backups ficam em `backups/` (ignorado pelo git). Feche o CubeSuite antes de usar o dashboard.
 
 ## Estrutura
 `app/` dashboard (fsm, safety, midi, backup, ir, store, model) · `tools/diagnose.ps1` · `tests/` · `docs/` · `backups/` (ignorado pelo git).

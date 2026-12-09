@@ -31,3 +31,5 @@ export async function verifyBackup(b) {
   if (unb64(b.presetBank48).length !== 48) return { ok: false, reason: 'banco de presets com tamanho errado' };
   return { ok: true };
 }
+
+export const bankFromBackup = (b) => unb64(b.presetBank48);

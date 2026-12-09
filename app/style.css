@@ -24,3 +24,8 @@ label{display:block;margin:6px 0}.row{display:flex;flex-wrap:wrap;gap:6px;margin
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:4px 6px;border-bottom:1px solid #2d3643;text-align:left}
 .na{color:var(--bad)}pre{background:#0c0f12;padding:8px;border-radius:6px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap}
 .tx{color:#8bf0bd}.rx{color:#8cc4ff}.block{color:var(--bad)}.info{color:var(--mut)}
+.bankform{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem}
+.bankform fieldset{border:1px solid #3a3f4b;border-radius:8px;padding:.4rem .6rem}
+.bankform label{display:flex;justify-content:space-between;gap:.4rem;align-items:center;font-size:.85rem;padding:2px 0}
+.bankform label.chg{color:#ffb454}
+.bankform input{width:4.5rem}

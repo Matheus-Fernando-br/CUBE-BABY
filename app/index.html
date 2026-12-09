@@ -14,7 +14,7 @@
   <label class="ro"><input type="checkbox" id="readOnly" checked> Somente leitura (diagnóstico)</label>
 </header>
 
-<div class="banner">Nível implementado: <b>A (host-managed)</b>. Protocolo SysEx de terceiros (cuvave-midi) <b>não validado na sua unidade</b>: só <b>leitura</b> é permitida; <b>escrita está bloqueada</b>. Perfis de 9 slots vivem no computador.</div>
+<div class="banner">Nível implementado: <b>A (host-managed)</b>. Na sua unidade foram validados em hardware: <b>leitura</b> (identidade, banco A/B/C, 8 IRs) e <b>gravação do banco de presets A/B/C</b> (48 bytes, com leitura de volta). <b>Erase, IR, firmware e demais escritas seguem bloqueados.</b> Perfis de 9 slots vivem no computador.</div>
 
 <main>
 <section id="conn">
@@ -27,13 +27,20 @@
   <p class="muted">Porta de dados = Micro-USB principal (PC/carga). A segunda Micro-USB (PHONE) é só gravação móvel e não expõe MIDI.</p>
   <div class="row">
     <button id="btnRead">Ler da pedaleira</button>
-    <button id="btnApply" disabled>Aplicar</button>
     <button id="btnSaveBackup">Salvar backup</button>
-    <button id="btnRestore" disabled>Restaurar backup</button>
+    <label class="file">Restaurar backup<input type="file" id="bkFile" accept=".json"></label>
     <button id="btnOriginal">Voltar ao original</button>
   </div>
   <div id="gate" class="gate"></div>
   <pre id="readOut" class="muted">Leitura ainda não feita.</pre>
+</section>
+
+<section id="bank">
+  <h2>1b · Presets da pedaleira (A/B/C) <small class="muted">gravação real</small></h2>
+  <p class="muted">Leia a pedaleira, <b>salve o backup</b>, desmarque <i>Somente leitura</i> e edite. Fecha o CubeSuite antes. Gravar exige confirmação e confere por leitura de volta (reverte se divergir).</p>
+  <div id="bankForm" class="bankform muted">Leia a pedaleira para carregar os valores.</div>
+  <div class="row"><button id="btnApply" disabled>Gravar na pedaleira</button><button id="bankReset" disabled>Descartar edições</button></div>
+  <div id="bankMsg" class="muted"></div>
 </section>
 
 <section id="modes">

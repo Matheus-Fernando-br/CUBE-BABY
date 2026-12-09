@@ -73,6 +73,11 @@ export function classifyOutgoing(sysex) {
     const memType = p.content[0], addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8));
     if ([0, 4, 5].includes(memType) && len > 0 && len <= MEM.READ_CHUNK) return { kind: 'read', what: 'memory', memType, addr, len };
   }
+  // Unica escrita reconhecida: banco de presets completo (memoria 5, endereco 0, 48 bytes), validado em hardware em 2026-12-09.
+  if (p.type === MSG.WRITE && p.content.length === 8 + MEM.PRESETS_LEN) {
+    const memType = p.content[0], addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8));
+    if (memType === MEM.PRESETS_TYPE && addr === MEM.PRESETS_ADDR && len === MEM.PRESETS_LEN) return { kind: 'write-bank', data: p.content.slice(8) };
+  }
   return { kind: 'write-or-unknown', type: p.type };
 }
 
@@ -86,4 +91,21 @@ export function decodePresetBank(bytes) {
     PRESET_FIELDS.forEach((f, k) => (o[f] = b[k]));
     return o;
   });
+}
+
+// Limites por campo (cuvave-midi/CubeControl). Offsets 13-15 sao preservados como estao (padding/desconhecidos).
+export const PRESET_LIMITS = { type: 8, gain: 7, tone: 15, reverb: 15, feedback: 127, volume: 127, time: 31, mix: 118, modulation: 15, cabinet: 8, irSection: 1, delaySection: 1, toneSection: 1 };
+export function validateBank(bytes) {
+  const errors = [];
+  if (!bytes || bytes.length !== 48) return { ok: false, errors: ['banco deve ter 48 bytes'] };
+  PRESET_ORDER.forEach((name, i) => PRESET_FIELDS.forEach((f, k) => {
+    const v = bytes[i * 16 + k];
+    if (!Number.isInteger(v) || v < 0 || v > PRESET_LIMITS[f]) errors.push(`${name}.${f}=${v} fora de 0..${PRESET_LIMITS[f]}`);
+  }));
+  return { ok: errors.length === 0, errors };
+}
+export function encodePresetBank(presets) {
+  const out = [];
+  presets.forEach((p) => { const b = Array.from(p.raw); PRESET_FIELDS.forEach((f, k) => { if (p[f] !== undefined) b[k] = p[f]; }); out.push(...b); });
+  return Uint8Array.from(out);
 }
