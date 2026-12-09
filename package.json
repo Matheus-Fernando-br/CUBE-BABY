@@ -6,7 +6,7 @@
   "description": "Dashboard local seguro para CUVAVE/M-VAVE Cube Baby MB V13 (Fase 1-4, host-managed)",
   "scripts": {
     "start": "node serve.mjs",
-    "test": "node --test tests/core.test.mjs tests/protocol.test.mjs tests/link.test.mjs tests/modified.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/protocol.test.mjs tests/link.test.mjs tests/modified.test.mjs tests/ir.test.mjs",
     "diagnose": "powershell -ExecutionPolicy Bypass -File tools/diagnose.ps1"
   }
 }

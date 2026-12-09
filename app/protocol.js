@@ -78,8 +78,19 @@ export function classifyOutgoing(sysex) {
     const memType = p.content[0], addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8));
     if (memType === MEM.PRESETS_TYPE && addr === MEM.PRESETS_ADDR && len === MEM.PRESETS_LEN) return { kind: 'write-bank', data: p.content.slice(8) };
   }
+  // Gravacao de IR em ROM (so setores 0..7 de 4 KiB em 0x69000): erase do setor + escrita em blocos <=128 B.
+  if (p.type === MSG.ERASE && p.content.length === 5 && p.content[0] === MEM.IR_TYPE) {
+    const addr = fromLe(p.content.slice(1, 5)), k = (addr - MEM.IR_ADDR) / MEM.IR_SECTOR;
+    if (Number.isInteger(k) && k >= 0 && k < MEM.IR_COUNT) return { kind: 'erase-ir', slot: k };
+  }
+  if (p.type === MSG.WRITE && p.content.length > 8 && p.content[0] === MEM.IR_TYPE) {
+    const addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8)), data = p.content.slice(8);
+    const k = Math.floor((addr - MEM.IR_ADDR) / MEM.IR_SECTOR), end = MEM.IR_ADDR + (k + 1) * MEM.IR_SECTOR;
+    if (k >= 0 && k < MEM.IR_COUNT && len === data.length && len <= MEM.READ_CHUNK && addr + len <= end) return { kind: 'write-ir', slot: k, addr, data };
+  }
   return { kind: 'write-or-unknown', type: p.type };
 }
+export const irSlotAddr = (k) => MEM.IR_ADDR + k * MEM.IR_SECTOR;
 
 // Preset de 16 bytes (hipotese do projeto cuvave-midi): [type,gain,tone,reverb,fb,volume,time,mix,mod,cab,irSec,delaySec,toneSec,?,?,?]
 export const PRESET_FIELDS = ['type', 'gain', 'tone', 'reverb', 'feedback', 'volume', 'time', 'mix', 'modulation', 'cabinet', 'irSection', 'delaySection', 'toneSection'];

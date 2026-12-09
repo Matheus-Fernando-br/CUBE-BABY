@@ -109,7 +109,7 @@ function refreshGate() {
   if ($('readOnly').checked) reasons.push('modo somente leitura');
   if (!id.ok) reasons.push(...id.reasons);
   if (!link.backupComplete) reasons.push('gravação do banco exige backup completo salvo');
-  reasons.push('erase/IR/firmware sempre bloqueados');
+  reasons.push('firmware e demais escritas sempre bloqueados');
   $('gate').textContent = 'Restrições: ' + reasons.join(' · ');
   $('connBadge').textContent = lastRead ? 'pedaleira lida' : link.input || link.output ? 'porta selecionada' : 'desconectada';
   $('connBadge').className = 'pill ' + (link.input ? 'on' : 'off');
@@ -139,7 +139,7 @@ $('btnRead').onclick = async () => {
     lastRead = await link.readAll(manual, (s) => log('info', 'lido: ' + s));
     const bank = decodePresetBank(lastRead.bank);
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + bank.map((p) => `${p.name}: type=${p.type} gain=${p.gain} tone=${p.tone} rev=${p.reverb} fb=${p.feedback} vol=${p.volume} time=${p.time} mix=${p.mix} mod=${p.modulation} cab=${p.cabinet} secoes(ir/delay/tone)=${p.irSection}/${p.delaySection}/${p.toneSection}`).join('\n');
-    link.backupComplete = false; bankEdit = null; detectLoaded(); renderBank(); refreshGate(); renderPedalState(); renderPageBar();
+    link.backupComplete = false; bankEdit = null; detectLoaded(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite();
     log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado. Salve o backup para liberar a gravação.'); toast('Pedaleira lida', 'ok');
   } catch (e) { log('block', 'Leitura falhou: ' + e.message); }
 };
@@ -252,6 +252,28 @@ $('irFile').onchange = async (e) => {
   } catch (err) { $('irReport').textContent = 'ERRO: ' + err.message; }
 };
 $('irDl').onclick = () => lastIr && dl('ir-slot.bin', lastIr, 'application/octet-stream');
+$('irSlot').innerHTML = Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}" ${i === 7 ? 'selected' : ''}>Cab ${i + 1}${i === 7 ? ' (padrão de teste)' : ''}</option>`).join('');
+function renderIrWrite() {
+  const ok = !!lastRead && link.lastIr; $('irWrite').disabled = !(ok && lastIr && $('irAck').checked); $('irRestore').disabled = !(ok && $('irAck').checked);
+  $('irMsg').textContent = !lastRead ? 'Leia a pedaleira primeiro.' : !lastIr ? 'Escolha e converta um WAV acima.' : !$('irAck').checked ? 'Marque o aviso para liberar.' : '';
+}
+['irAck', 'irSlot'].forEach((i) => $(i).addEventListener('change', renderIrWrite)); $('irFile').addEventListener('change', () => setTimeout(renderIrWrite, 300));
+async function irCommit(sector, titulo) {
+  if (!link.backupComplete) return log('block', 'Salve o backup completo antes (botão Salvar backup, aba Pedaleira).');
+  if ($('readOnly').checked) return log('block', 'Desmarque "Somente leitura" para gravar.');
+  const slot = +$('irSlot').value - 1;
+  if (!confirm(`${titulo} no slot Cab ${slot + 1}?
+
+O setor de ROM do IR será APAGADO e regravado. Backup salvo: sim. Se a leitura de volta divergir, o IR anterior é restaurado.
+
+Confirmar?`)) return log('info', 'Gravação de IR cancelada.');
+  $('irWrite').disabled = $('irRestore').disabled = true;
+  try { await link.writeIrRom(slot, sector, true); log('info', `IR gravado e verificado por leitura de volta no slot Cab ${slot + 1}.`); toast(`IR gravado no Cab ${slot + 1}`, 'ok'); }
+  catch (e) { log('block', 'Gravação de IR falhou: ' + e.message); }
+  renderIrWrite();
+}
+$('irWrite').onclick = () => lastIr && irCommit(lastIr, 'Gravar o IR convertido');
+$('irRestore').onclick = () => { const slot = +$('irSlot').value - 1; if (!link.readIr?.[slot]) return log('block', 'Sem IR original lido para este slot.'); irCommit(link.readIr[slot], 'Restaurar o IR ORIGINAL (da leitura)'); };
 
 // ---------- util ----------
 function dl(name, data, type = 'application/json') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click(); }

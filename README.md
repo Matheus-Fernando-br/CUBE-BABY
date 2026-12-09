@@ -32,6 +32,8 @@ A gravação do banco exige: leitura prévia, **Salvar backup** (JSON com SHA-25
 - O **banco original** é guardado no navegador na primeira leitura; *Original* (ou A+B longo no simulador) regrava esse banco. Faça sempre *Salvar backup* também.
 - Cada troca de página grava na flash: use *Aplicar ao trocar de página* com moderação.
 
-## Biblioteca de IR (local)
+## IR
 
-`tools/ir-library.mjs` valida/converte os WAV de `ir-library/<pacote>/` (pasta fora do git por causa de licença) para setores de 4096 B em `ir-library/converted/`. **Gravar IR na pedaleira continua bloqueado** e o formato do setor ainda não foi comparado com os setores reais do backup.
+- Formato do setor **validado nos 8 setores reais**: 4096 B = marca `1` + nível float32 + 512 amostras float32 + zeros. `app/ir.js` reconstrói os 8 setores do backup byte a byte.
+- *Gravar IR na pedaleira* (aba IR): apaga o setor (`0x21`), grava 32 blocos de 128 B e confere por leitura de volta; se divergir, restaura o IR anterior. Só com slot explícito, backup completo e confirmação. Testado na unidade real em 2026-12-09 (Cab 8).
+- `tools/ir-library.mjs` valida WAVs de `ir-library/<pacote>/` (pasta fora do git por licença). Atenção: o conversor usa só os primeiros 512 amostras (~10,7 ms).

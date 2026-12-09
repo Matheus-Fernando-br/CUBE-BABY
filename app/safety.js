@@ -1,5 +1,5 @@
 // Camada de seguranca: nenhuma mensagem SysEx sai sem passar por aqui.
-// Leitura e escrita do banco de presets (48 B) validadas em hardware; erase, IR, firmware e demais escritas seguem bloqueados.
+// Leitura, escrita do banco de presets (48 B) e gravacao de IR (so com o slot armado) tem caminho proprio; firmware e demais escritas seguem bloqueados.
 
 export const SIGNATURE = /SINCO[-\s]?CubeBaby/i;
 export const PORT_HINT = /cube|cuvave|m-?vave|sinco/i;
@@ -45,6 +45,14 @@ export function authorizeSend(bytes, ctx) {
     if (!ctx.backupComplete) return reason('backup completo obrigatorio (use Salvar backup depois de ler)');
     if (!ctx.userConfirmed) return reason('falta confirmacao explicita do usuario');
     return { allowed: true, mode: 'write-bank' };
+  }
+  if (c.kind === 'erase-ir' || c.kind === 'write-ir') {
+    if (ctx.readOnly) return reason('modo somente leitura ativo (desmarque para gravar)');
+    if (!ctx.signatureSeen) return reason('dispositivo nao respondeu como SINCO-CubeBaby (leia a pedaleira antes)');
+    if (ctx.irArmedSlot !== c.slot) return reason(`gravacao de IR nao armada para o slot ${c.slot}`);
+    if (!ctx.backupComplete) return reason('backup completo (incluindo os 8 IRs) obrigatorio');
+    if (!ctx.userConfirmed) return reason('falta confirmacao explicita do usuario');
+    return { allowed: true, mode: c.kind };
   }
   if (ctx.readOnly) return reason('modo somente leitura ativo');
   if (!WRITE_UNLOCKED) return reason('escrita travada: protocolo nao validado no hardware (WRITE_UNLOCKED=false)');
