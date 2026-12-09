@@ -59,8 +59,8 @@ export class MidiLink {
     return Uint8Array.from(out);
   }
   // Estado ao vivo da pedaleira: {preset 0..2, mode 0=LIVE 1=PRESET}.
-  async readLive() {
-    const nv = await this.request(requestNameVersion(), true); this.signatureSeen = SIGNATURE.test(nv.name);
+  async readLive(light = false) {
+    if (!light || !this.signatureSeen) { const nv = await this.request(requestNameVersion(), true); this.signatureSeen = SIGNATURE.test(nv.name); }
     const r = await this.request(readMemory(LIVE.MEM, liveOff(LIVE.PRESET), 2), true);
     if (r.kind !== 'memory' || r.data.length !== 2) throw new Error('leitura do estado falhou');
     return { preset: r.data[0], mode: r.data[1] };
@@ -77,6 +77,8 @@ export class MidiLink {
     return st;
   }
   // Modo EDIT: copia os 13 bytes do preset p (0..2) do banco para a estrutura LIVE e entra em LIVE (0). Reversivel: voltar ao modo PRESET.
+  // Preset aplicado agora (13 bytes, 0x80CA54): e o que o "segurar footswitch" da pedaleira salva no banco.
+  async readApplied() { const d = await this.readMem(LIVE.MEM, liveOff(LIVE.APPLIED), 13, true); return Array.from(d); }
   async enterEdit(p) {
     const bank = await this.readMem(MEM.PRESETS_TYPE, 0, 48, true), src = Array.from(bank.slice(p * 16, p * 16 + 13));
     await this.request(requestNameVersion(), true); await sleep(80);

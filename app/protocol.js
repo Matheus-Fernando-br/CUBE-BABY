@@ -91,8 +91,8 @@ export function classifyOutgoing(sysex) {
   // Estado AO VIVO na RAM (memoria 4): preset ativo e modo LIVE/PRESET, 1 byte cada. Volatil (nada vai para a flash), validado em 2026-12-09.
   if (p.type === MSG.WRITE && p.content.length === 9 && p.content[0] === LIVE.MEM) {
     const addr = fromLe(p.content.slice(1, 5)), len = fromLe(p.content.slice(5, 8)), v = p.content[8];
-    if (len === 1 && addr === liveOff(LIVE.PRESET) && v <= 2) return { kind: 'write-live', field: 'preset', value: v };
-    if (len === 1 && addr === liveOff(LIVE.MODE) && v <= 1) return { kind: 'write-live', field: 'mode', value: v };
+    if (len === 1 && addr === liveOff(LIVE.PRESET) && (v <= 2 || v === 0xff)) return { kind: 'write-live', field: 'preset', value: v };
+    if (len === 1 && addr === liveOff(LIVE.MODE) && [0, 1, 0x80, 0x81].includes(v)) return { kind: 'write-live', field: 'mode', value: v };
   }
   // Estrutura LIVE (13 bytes de preset) em RAM: usada pelo modo EDIT (copia do preset atual para os "knobs").
   if (p.type === MSG.WRITE && p.content.length === 8 + 13 && p.content[0] === LIVE.MEM) {
@@ -102,7 +102,7 @@ export function classifyOutgoing(sysex) {
   return { kind: 'write-or-unknown', type: p.type };
 }
 // Enderecos da RAM nesta unidade (MB V13 / fw A): preset ativo 0x80CA52, modo 0x80CA53 (0=LIVE, 1=PRESET). Leitura/escrita mem 4: offset = endereco - 0x834660.
-export const LIVE = { MEM: 4, BASE: 0x834660, PRESET: 0x80CA52, MODE: 0x80CA53, STRUCT: 0x80CAB4 };
+export const LIVE = { MEM: 4, BASE: 0x834660, PRESET: 0x80CA52, MODE: 0x80CA53, STRUCT: 0x80CAB4, APPLIED: 0x80CA54 };
 export const liveOff = (a) => (a - LIVE.BASE) >>> 0;
 export const irSlotAddr = (k) => MEM.IR_ADDR + k * MEM.IR_SECTOR;
 

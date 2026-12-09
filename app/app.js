@@ -360,27 +360,29 @@ renderMeterTable();
 
 // ---------- Pop-up generico ----------
 let modalClose = null;
-function openModal({ title, body, actions = [], cls = '', onClose }) {
+let modalLocked = false;
+function openModal({ title, body, actions = [], cls = '', onClose, locked = false }) {
+  modalLocked = locked; $('modalX').style.display = locked ? 'none' : '';
   $('modalTitle').textContent = title; $('modalBody').innerHTML = body; modalClose = onClose || null; $('modalCard').className = 'modal-card ' + cls;
   $('modalActions').innerHTML = '';
   for (const a of actions) { const b = document.createElement('button'); b.textContent = a.label; if (a.primary) b.className = 'primary'; b.onclick = async () => { const keep = a.onClick ? await a.onClick() : false; if (keep !== true) closeModal(); }; $('modalActions').appendChild(b); }
   $('modal').classList.remove('hidden');
 }
-function closeModal() { if ($('modal').classList.contains('hidden')) return; $('modal').classList.add('hidden'); const f = modalClose; modalClose = null; if (f) f(); }
+function closeModal() { if ($('modal').classList.contains('hidden')) return; modalLocked = false; $('modal').classList.add('hidden'); const f = modalClose; modalClose = null; if (f) f(); }
 // Popup de progresso: barra + tempo estimado; ao concluir mostra o resultado e fecha sozinho.
 async function withProgress(title, estSec, fn, okMsg = 'Concluído') {
-  let txt = 'Iniciando…'; const t0 = Date.now();
+  let txt = 'Iniciando…'; const t0 = Date.now(); busy++;
   openModal({ title, body: `<div class="prog"><div class="bar"><i id="pgBar"></i></div><p id="pgTxt" class="muted"></p></div>`, actions: [] });
   const tick = setInterval(() => { const el = (Date.now() - t0) / 1000, left = Math.max(0, Math.ceil(estSec - el)); const b = $('pgBar'), t = $('pgTxt'); if (b) b.style.width = Math.min(95, (el / estSec) * 100) + '%'; if (t) t.textContent = `${txt} · aguarde ~${left}s`; }, 250);
   try {
     const r = await fn((s) => { txt = s; });
     clearInterval(tick); if ($('pgBar')) $('pgBar').style.width = '100%'; if ($('pgTxt')) { $('pgTxt').className = 'done'; $('pgTxt').textContent = '✔ ' + okMsg; }
-    await new Promise((res) => setTimeout(res, 900)); closeModal(); return r;
+    busy--; await new Promise((res) => setTimeout(res, 900)); closeModal(); return r;
   } catch (e) {
-    clearInterval(tick); if ($('pgTxt')) { $('pgTxt').className = 'fail'; $('pgTxt').textContent = '✖ ' + e.message; } $('modalActions').innerHTML = '<button class="primary">Fechar</button>'; $('modalActions').firstChild.onclick = closeModal; throw e;
+    busy--; clearInterval(tick); if ($('pgTxt')) { $('pgTxt').className = 'fail'; $('pgTxt').textContent = '✖ ' + e.message; } $('modalActions').innerHTML = '<button class="primary">Fechar</button>'; $('modalActions').firstChild.onclick = closeModal; throw e;
   }
 }
-$('modalX').onclick = closeModal; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+$('modalX').onclick = closeModal; document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modalLocked) closeModal(); });
 
 // ---------- Afinador (pop-up que bloqueia a tela; usa o audio USB da pedaleira) ----------
 const GAUGE_PT = (deg, r) => { const a = ((deg - 90) * Math.PI) / 180; return [(150 + r * Math.cos(a)).toFixed(1), (150 + r * Math.sin(a)).toFixed(1)]; };
@@ -392,12 +394,17 @@ function gaugeSvg() {
     <g class="needle" id="tnNeedle"><line x1="150" y1="150" x2="150" y2="48" stroke="#e8ebef" stroke-width="3" stroke-linecap="round"/></g><circle cx="150" cy="150" r="9" fill="#1b1e25" stroke="#e8ebef" stroke-width="2"/></svg>`;
 }
 let pitch = null;
-async function openTuner() {
+let tunerFromPedal = false;
+async function openTuner(fromPedal = false) {
+  if (fromPedal !== true) fromPedal = false;
   if (!$('modal').classList.contains('hidden')) closeModal();
+  if (!fromPedal && link.input && link.output && link.signatureSeen) {
+    try { busy++; const st = await link.readLive(true); prevMode = st.mode & 1; live = await link.setLive('mode', 0x80 | prevMode); markLive(); log('info', 'Afinador da pedaleira acionado.'); } catch (e) { log('block', 'Afinador da pedaleira: ' + e.message); } finally { busy--; }
+  } else if (fromPedal) prevMode = (live?.mode ?? 1) & 1;
   fsm.tunerActive = true;
   openModal({ title: 'Afinador', cls: 'tuner-modal', onClose: stopTuner, actions: [{ label: 'Fechar afinador', primary: true }],
     body: `${gaugeSvg()}<div class="tn-lamps"><div class="tn-lamp" id="tnMinus"><i>−</i>soltar</div><div class="tn-note" id="tnNoteBox"><b id="tnNote">—</b><small id="tnInfo">toque uma corda</small></div><div class="tn-lamp" id="tnPlus"><i>+</i>apertar</div></div>
-    <label class="fld" style="margin-top:14px">Entrada de áudio <select id="tnDev"></select></label><p class="muted">Afinador do site: ouve o áudio USB da pedaleira. O modo afinador da própria pedaleira ainda não pode ser acionado pelo site.</p>` });
+    <label class="fld" style="margin-top:14px">Entrada de áudio <select id="tnDev"></select></label><p class="muted">Afinador do site: ouve o áudio USB da pedaleira. A pedaleira entra em modo afinador (saída calada) enquanto este pop-up estiver aberto.</p>` });
   pitch = new PitchListener((n) => {
     const g = $('tnGauge'); if (!g) return;
     if (!n) { $('tnNote').textContent = '—'; $('tnInfo').textContent = 'toque uma corda'; g.classList.remove('ok'); $('tnNoteBox').classList.remove('ok'); $('tnNeedle').style.transform = 'rotate(0deg)'; $('tnMinus').classList.remove('on'); $('tnPlus').classList.remove('on'); return; }
@@ -413,7 +420,11 @@ async function openTuner() {
     await pitch.start($('tnDev').value);
   } catch (e) { if ($('tnInfo')) $('tnInfo').textContent = 'Sem acesso ao áudio: ' + e.message; }
 }
-function stopTuner() { pitch?.stop(); pitch = null; fsm.tunerActive = false; }
+function stopTuner() {
+  pitch?.stop(); pitch = null; fsm.tunerActive = false;
+  const fromP = tunerFromPedal; tunerFromPedal = false;
+  if (!fromP && link.input && link.output && link.signatureSeen && live && (live.mode & 0x80)) { busy++; link.setLive('mode', prevMode).then((st) => { live = st; markLive(); log('info', 'Afinador da pedaleira encerrado.'); }).catch((e) => log('block', 'Sair do afinador: ' + e.message)).finally(() => busy--); }
+}
 $('dTuner').onclick = openTuner; $('dTunerM').onclick = openTuner;
 
 // ---------- Tap tempo ----------
@@ -425,10 +436,21 @@ $('tapBtn').onclick = () => renderTap(tapper.tap(performance.now()));
 // ---------- Dashboard: acesso rapido ----------
 const PRESET_LABELS = [['type', 'Tipo (amp)'], ['gain', 'Ganho'], ['tone', 'Tom'], ['reverb', 'Reverb'], ['feedback', 'Feedback do delay'], ['volume', 'Volume'], ['time', 'Tempo do delay'], ['mix', 'Mix do delay'], ['modulation', 'Modulação'], ['cabinet', 'Cabinet (IR)']];
 const kv = (rows) => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>`;
-let live = null;
+let live = null, busy = 0, prevMode = 1;
 const pedalReady = () => { if (!link.input || !link.output) { toast('Conecte a pedaleira (Configuração › Conexão).', 'bad'); return false; } return true; };
-function markLive() { document.querySelectorAll('#dPresets .stomp').forEach((b) => b.classList.toggle('on', !!live && live.mode === 1 && +b.dataset.i === live.preset)); $('dEdit').classList.toggle('on', !!live && live.mode === 0); $('dLive').classList.toggle('on', !!live && live.mode === 1); }
+function markLive() { const md = live ? live.mode & 1 : -1; document.querySelectorAll('#dPresets .stomp').forEach((b) => b.classList.toggle('on', !!live && md === 1 && +b.dataset.i === live.preset)); $('dEdit').classList.toggle('on', md === 0); $('dLive').classList.toggle('on', md === 1); $('dTuner').classList.toggle('on', !!live && (live.mode & 0x80) !== 0); }
 async function syncLive() { try { if (link.input && link.output) { live = await link.readLive(); markLive(); } } catch { /* sem pedaleira */ } }
+// Acompanha a pedaleira: footswitches fisicos mudam o preset/modo e o site reflete sozinho.
+setInterval(async () => {
+  if (busy || link.waiter || !link.signatureSeen || !link.input || !link.output || document.hidden) return;
+  busy++;
+  try {
+    const st = await link.readLive(true); const was = live; live = st; markLive();
+    const tun = (st.mode & 0x80) !== 0, wasTun = !!was && (was.mode & 0x80) !== 0;
+    if (tun && !wasTun && !fsm.tunerActive) openTuner(true);
+    if (!tun && wasTun && fsm.tunerActive) { tunerFromPedal = true; closeModal(); }
+  } catch { /* ignora falha momentanea */ } finally { busy--; }
+}, 1500);
 const NO_CMD = '<p class="muted">O site ainda <b>não consegue acionar</b> isso na pedaleira: não existe comando conhecido (troca de programa MIDI foi testada e a pedaleira ignorou). Próximo passo: capturar o que o CubeSuite oficial envia.</p>';
 function renderDash() {
   const presets = lastRead ? decodePresetBank(lastRead.bank) : null;
@@ -437,7 +459,8 @@ function renderDash() {
   $('dPresets').querySelectorAll('.stomp').forEach((b) => (b.onclick = async () => {
     const i = +b.dataset.i;
     if (!pedalReady()) return;
-    try { const st = await withProgress('Preset ' + 'ABC'[i], 2, async (say) => { say('enviando à pedaleira'); return link.setLive('preset', i); }, 'Pedaleira no preset ' + 'ABC'[i]); live = st; markLive(); log('info', 'Preset ' + 'ABC'[i] + ' acionado na pedaleira e confirmado por leitura.'); }
+    const off = live && live.mode === 1 && live.preset === i; // tocar no ativo = nenhum preset (como na pedaleira)
+    try { const st = await withProgress(off ? 'Nenhum preset' : 'Preset ' + 'ABC'[i], 2, async (say) => { say('enviando à pedaleira'); busy++; try { return await link.setLive('preset', off ? 0xff : i); } finally { busy--; } }, off ? 'Nenhum preset selecionado' : 'Pedaleira no preset ' + 'ABC'[i]); live = st; markLive(); log('info', off ? 'Nenhum preset (tudo desligado) confirmado.' : 'Preset ' + 'ABC'[i] + ' acionado na pedaleira e confirmado por leitura.'); }
     catch (e) { log('block', 'Falha ao trocar preset: ' + e.message); }
   }));
   markLive();
@@ -460,9 +483,21 @@ async function saveEditedBank() {
     log('info', `Banco relido após edição na pedaleira (${diff} bytes diferentes) e guardado como cópia local.`); toast(diff ? `Edição salva: ${diff} bytes mudaram` : 'Lido: nada mudou desde a última leitura', 'ok');
   } catch (e) { log('block', 'Não foi possível ler: ' + e.message); }
 }
-$('dEdit').onclick = async () => { if (!pedalReady()) return; if (!(await enterEditNow())) return; openModal({ title: 'Modo EDIT PRESET', body: '<p>✔ A pedaleira entrou em <b>EDIT</b>: o som do preset ativo foi copiado e os knobs passam a valer.</p><p class="muted">Ajuste na pedaleira. <b>Salvar</b> lê o banco e guarda uma cópia local; para gravar um preset, segure o footswitch dele. <b>Sair</b> volta ao modo PRESET.</p>', actions: [{ label: 'Sair e voltar ao PRESET', onClick: async () => { try { live = await link.setLive('mode', 1); markLive(); } catch (e) { log('block', e.message); } } }, { label: 'Salvar', primary: true, onClick: saveEditedBank }] }); };
-async function enterEditNow() { try { const p = live?.preset ?? 0; live = await withProgress('Entrando em EDIT', 3, async (say) => { say('copiando preset ' + 'ABC'[p]); return link.enterEdit(p); }, 'Pedaleira em modo EDIT'); markLive(); return true; } catch (e) { log('block', 'Falha ao entrar em EDIT: ' + e.message); return false; } }
-$('dLive').onclick = async () => { if (!pedalReady()) return; try { live = await withProgress('Modo LIVE PRESET', 2, async (say) => { say('enviando à pedaleira'); return link.setLive('mode', 1); }, 'Pedaleira em LIVE PRESET (A/B/C)'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } };
+function openEditModal() {
+  openModal({ title: 'Modo EDIT PRESET', locked: true, body: '<p>✔ A pedaleira está em <b>EDIT</b>: o som do preset ativo foi copiado e os knobs passam a valer.</p><p class="muted">Ajuste na pedaleira. <b>Guardar</b> salva o som atual no slot escolhido (como segurar o footswitch). <b>Sair</b> volta ao modo LIVE PRESET (A/B/C).</p><label class="fld">Guardar no slot <select id="edSlot"><option value="0">1 — A</option><option value="1">2 — B</option><option value="2">3 — C</option></select></label>',
+    actions: [{ label: 'Sair', onClick: async () => { try { live = await link.setLive('mode', 1); markLive(); } catch (e) { log('block', e.message); } } }, { label: 'Guardar no slot', primary: true, onClick: async () => { const s = +$('edSlot').value; await storeToSlot(s); openEditModal(); return true; } }] });
+}
+async function storeToSlot(s) {
+  if (!lastRead || !link.lastBank) return toast('Leia a pedaleira primeiro (Configuração › Conexão).', 'bad');
+  try {
+    busy++; const cur = await link.readApplied();
+    const next = Uint8Array.from(link.lastBank); cur.forEach((v, k) => (next[s * 16 + k] = v));
+    await commitBank(next, `Guardar o som atual no slot ${s + 1} (${'ABC'[s]})`);
+  } catch (e) { log('block', 'Falha ao guardar: ' + e.message); } finally { busy--; }
+}
+$('dEdit').onclick = async () => { if (!pedalReady()) return; if (await enterEditNow()) openEditModal(); };
+async function enterEditNow() { try { const p = live?.preset ?? 0; live = await withProgress('Entrando em EDIT', 3, async (say) => { say('copiando preset ' + 'ABC'[p]); busy++; try { return await link.enterEdit(p); } finally { busy--; } }, 'Pedaleira em modo EDIT'); markLive(); return true; } catch (e) { log('block', 'Falha ao entrar em EDIT: ' + e.message); return false; } }
+$('dLive').onclick = async () => { if (!pedalReady()) return; try { live = await withProgress('Modo LIVE PRESET', 2, async (say) => { say('enviando à pedaleira'); busy++; try { return await link.setLive('mode', 1); } finally { busy--; } }, 'Pedaleira em LIVE PRESET (A/B/C)'); markLive(); } catch (e) { log('block', 'Falha: ' + e.message); } };
 
 $('selOut').addEventListener('change', () => setTimeout(syncLive, 400));
 renderMode(); renderProfiles(); renderFxLib(); renderFxForm(); renderFxTable(); renderTap(null); refreshGate(); moveInk(); log('info', 'Dashboard iniciado em modo somente leitura.');
