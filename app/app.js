@@ -7,7 +7,7 @@ import { LevelMeter, fmtDb } from './meter.js';
 import { PitchListener } from './tuner.js';
 import { newSlot, validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
 import { buildBankForSlot, pageOfSlot, PAGES } from './modified.js';
-import { parseWav, validateIr, convertIr } from './ir.js';
+import { parseWav, validateIr, convertIr, parseIrSector, validateIrSector } from './ir.js';
 import { buildBackup, verifyBackup, bankFromBackup } from './backup.js';
 import { decodePresetBank, encodePresetBank, validateBank, PRESET_FIELDS, PRESET_LIMITS, PRESET_ORDER } from './protocol.js';
 
@@ -251,7 +251,7 @@ $('btnRead').onclick = async () => {
     lastRead = await withProgress('Lendo a pedaleira', 25, (say) => link.readAll(manual, (s) => { log('info', 'lido: ' + s); say('lendo ' + s); }), 'Pedaleira lida com sucesso');
     const bank = decodePresetBank(lastRead.bank);
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + bank.map((p) => `${p.name}: type=${p.type} gain=${p.gain} tone=${p.tone} rev=${p.reverb} fb=${p.feedback} vol=${p.volume} time=${p.time} mix=${p.mix} mod=${p.modulation} cab=${p.cabinet} secoes(ir/delay/tone)=${p.irSection}/${p.delaySection}/${p.toneSection}`).join('\n');
-    syncLive(); link.backupComplete = false; bankEdit = null; detectLoaded(); renderDash(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite();
+    syncLive(); link.backupComplete = false; bankEdit = null; detectLoaded(); renderDash(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite(); renderIrGrid();
     log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado. Salve o backup para liberar a gravação.'); toast('Pedaleira lida', 'ok');
   } catch (e) { log('block', 'Leitura falhou: ' + e.message); }
 };
@@ -369,7 +369,7 @@ function renderFxForm() {
   const e = lib.get(selFx); if (!e) { $('fxForm').innerHTML = '<p class="muted">Nenhum efeito.</p>'; return; }
   $('fxTitle').textContent = e.name;
   const vol = e.volume !== null && e.volume !== undefined;
-  const knob = (k, l, lo, hi, dis = false) => `<div class="knob"><div><span>${l}${k === 'mod' ? ` <i>${modKind(e[k])}</i>` : ''}</span><span>${lo}–${hi}</span></div><input type="range" data-k="${k}" min="${lo}" max="${hi}" value="${e[k] ?? 0}" ${dis ? 'disabled' : ''}><input type="number" data-k="${k}" min="${lo}" max="${hi}" value="${e[k] ?? 0}" ${dis ? 'disabled' : ''}></div>`;
+  const knob = (k, l, lo, hi, dis = false) => `<div class="knob"><div><span>${l}${k === 'mod' ? ` <i>${modKind(e[k])}</i>` : ''}${k === 'irSlot' ? ` <i>${e.irSlot == null ? 'o do preset original' : e.irSlot ? irName(e.irSlot - 1) : 'desligado'}</i>` : ''}</span><span>${lo}–${hi}</span></div><input type="range" data-k="${k}" min="${lo}" max="${hi}" value="${e[k] ?? 0}" ${dis ? 'disabled' : ''}><input type="number" data-k="${k}" min="${lo}" max="${hi}" value="${e[k] ?? 0}" ${dis ? 'disabled' : ''}></div>`;
   $('fxForm').innerHTML = `<label>Nome <input id="fName" value="${e.name}"></label><label>Descrição <input id="fDesc" value="${e.description || ''}"></label>
     <div class="row"><label class="fld inline">Categoria <input id="fCat" value="${e.category}"></label><label class="fld inline">Cor <input type="color" id="fCol" value="${e.color}"></label></div>
     <div class="knobs">${SLOT_FIELDS.map(([k, l, lo, hi]) => knob(k, l, lo, hi)).join('')}${knob('volume', 'Volume', 0, 127, !vol)}</div>
@@ -415,10 +415,10 @@ function renderIrWrite() {
   $('irMsg').textContent = !lastRead ? 'Leia a pedaleira primeiro.' : !lastIr ? 'Escolha e converta um WAV acima.' : !$('irAck').checked ? 'Marque o aviso para liberar.' : '';
 }
 ['irAck', 'irSlot'].forEach((i) => $(i).addEventListener('change', renderIrWrite)); $('irFile').addEventListener('change', () => setTimeout(renderIrWrite, 300));
-async function irCommit(sector, titulo) {
+async function irCommit(sector, titulo, slotArg) {
   if (!link.backupComplete) return log('block', 'Salve o backup completo antes (botão Salvar backup, aba Pedaleira).');
   if ($('readOnly').checked) return log('block', 'Desmarque "Somente leitura" para gravar.');
-  const slot = +$('irSlot').value - 1;
+  const slot = slotArg ?? +$('irSlot').value - 1;
   if (!confirm(`${titulo} no slot Cab ${slot + 1}?
 
 O setor de ROM do IR será APAGADO e regravado. Backup salvo: sim. Se a leitura de volta divergir, o IR anterior é restaurado.
@@ -426,9 +426,76 @@ O setor de ROM do IR será APAGADO e regravado. Backup salvo: sim. Se a leitura 
 Confirmar?`)) return log('info', 'Gravação de IR cancelada.');
   $('irWrite').disabled = $('irRestore').disabled = true;
   try { await withProgress('Gravando o IR (ROM)', 15, async (say) => { say('apagando e gravando o setor'); await link.writeIrRom(slot, sector, true); }, 'IR gravado e verificado'); log('info', `IR gravado e verificado por leitura de volta no slot Cab ${slot + 1}.`); toast(`IR gravado no Cab ${slot + 1}`, 'ok'); }
-  catch (e) { log('block', 'Gravação de IR falhou: ' + e.message); }
-  renderIrWrite();
+  catch (e) { log('block', 'Gravação de IR falhou: ' + e.message); renderIrWrite(); renderIrGrid(); return false; }
+  renderIrWrite(); renderIrGrid(); return true;
 }
+// ---------- Gabinetes (IR): ver os 8, renomear, trocar por um WAV, restaurar, baixar ----------
+const IRN_KEY = 'cubebaby.irNames.v1';
+const irNames = () => { try { return JSON.parse(localStorage.getItem(IRN_KEY)) || []; } catch { return []; } };
+const irName = (k) => irNames()[k] || 'Cab ' + (k + 1);
+// Resposta em frequencia (DFT em 40 frequencias log 80 Hz..16 kHz), normalizada em dB
+function irCurve(sector) {
+  const { samples } = parseIrSector(sector), N = 40, out = [];
+  for (let i = 0; i < N; i++) {
+    const f = 80 * Math.pow(16000 / 80, i / (N - 1)), w = (2 * Math.PI * f) / 48000; let re = 0, im = 0;
+    for (let n = 0; n < samples.length; n++) { re += samples[n] * Math.cos(w * n); im -= samples[n] * Math.sin(w * n); }
+    out.push(20 * Math.log10(Math.hypot(re, im) + 1e-9));
+  }
+  const mx = Math.max(...out); return out.map((v) => Math.max(-36, v - mx));
+}
+function curveSvg(curves) { // curves: [{sector, cls}]
+  const W = 220, H = 70, path = (c) => c.map((v, i) => `${i ? 'L' : 'M'}${((i / (c.length - 1)) * W).toFixed(1)},${((-v / 36) * (H - 6) + 3).toFixed(1)}`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="ircurve" preserveAspectRatio="none"><line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" class="grid"/>${curves.map((c) => `<path d="${path(irCurve(c.sector))}" class="${c.cls || ''}"/>`).join('')}</svg><div class="irax"><span>grave</span><span>médio</span><span>agudo</span></div>`;
+}
+function irUsers(k) {
+  const u = [];
+  const ob = getOriginal()?.bank || (lastRead && (link.lastBank || lastRead.bank)); if (!ob) return u;
+  const pr = decodePresetBank(ob); pr.forEach((p, i) => { if (p.cabinet === k + 1) u.push('Preset ' + 'ABC'[i]); });
+  const fx = store.get(profileId)?.slots.filter((s) => !s.empty && (s.irSlot == null ? pr[0].cabinet : s.irSlot) === k + 1).length; if (fx) u.push(fx + ' efeito(s) do Modificado');
+  return u;
+}
+function renderIrGrid() {
+  const irs = link.lastIr;
+  $('irGrid').innerHTML = Array.from({ length: 8 }, (_, k) => { const sec = irs?.[k], users = irUsers(k), changed = sec && link.readIr?.[k] && sec.some((b, i) => b !== link.readIr[k][i]);
+    return `<div class="ircard"><div class="irhead"><b>${k + 1}</b><span class="nm">${irName(k)}</span><button class="ico" data-irren="${k}" title="Renomear">✎</button></div>
+      ${sec ? curveSvg([{ sector: sec }]) : '<div class="irempty">leia a pedaleira para ver</div>'}
+      <small class="muted">${users.length ? 'Usado por: ' + users.join(', ') : 'Não usado agora'}${changed ? ' · <b class="chg">trocado</b>' : ''}</small>
+      <div class="row irbtns"><button class="primary" data-irswap="${k}" ${sec ? '' : 'disabled'}>⇄ Trocar</button><button data-irdl="${k}" ${sec ? '' : 'disabled'} title="Baixar">⬇</button>${changed ? `<button data-irorig="${k}" title="Voltar ao IR lido">↺</button>` : ''}</div></div>`; }).join('');
+  $('irGrid').querySelectorAll('[data-irren]').forEach((b) => (b.onclick = () => { const k = +b.dataset.irren, v = prompt('Nome do gabinete ' + (k + 1), irName(k)); if (v === null) return; const n = irNames(); n[k] = v.trim().slice(0, 28); localStorage.setItem(IRN_KEY, JSON.stringify(n)); renderIrGrid(); }));
+  $('irGrid').querySelectorAll('[data-irdl]').forEach((b) => (b.onclick = () => { const k = +b.dataset.irdl; dl(`cab-${k + 1}-${irName(k).replace(/\W+/g, '_')}.bin`, link.lastIr[k], 'application/octet-stream'); }));
+  $('irGrid').querySelectorAll('[data-irorig]').forEach((b) => (b.onclick = () => { const k = +b.dataset.irorig; irCommit(link.readIr[k], 'Voltar ao IR lido da pedaleira', k); }));
+  $('irGrid').querySelectorAll('[data-irswap]').forEach((b) => (b.onclick = () => irSwap(+b.dataset.irswap)));
+}
+function irSwap(k) {
+  let next = null;
+  const checks = () => [[!!lastRead, 'Pedaleira lida'], [link.backupComplete, 'Backup completo salvo', '<button id="irBk">Salvar backup agora</button>'], [!$('readOnly').checked, 'Gravação liberada', '<button id="irRo">Liberar gravação</button>']];
+  const draw = () => {
+    const c = checks(), ready = next && c.every(([ok]) => ok);
+    $('irsCmp').innerHTML = curveSvg([{ sector: link.lastIr[k], cls: 'old' }, ...(next ? [{ sector: next, cls: 'new' }] : [])]) + `<p class="muted"><span class="lg old"></span> atual ${next ? '<span class="lg new"></span> novo' : ''}</p>`;
+    $('irsChk').innerHTML = c.map(([ok, l, fix]) => `<div class="chk ${ok ? 'ok' : ''}">${ok ? '✔' : '○'} ${l} ${ok ? '' : fix || ''}</div>`).join('');
+    $('irBk') && ($('irBk').onclick = async () => { $('btnSaveBackup').click(); setTimeout(draw, 600); });
+    $('irRo') && ($('irRo').onclick = () => { $('readOnly').checked = false; $('readOnly').dispatchEvent(new Event('change')); draw(); });
+    $('irsGo').disabled = !ready;
+  };
+  openModal({ title: `Trocar o gabinete ${k + 1} · ${irName(k)}`, actions: [{ label: 'Cancelar' }],
+    body: `<label class="fld">Arquivo WAV do IR <input type="file" id="irsFile" accept=".wav"></label><div id="irsRep" class="muted"></div><div id="irsCmp"></div><div id="irsChk" class="checks"></div>
+      <label class="fld">Nome <input id="irsName" value="${irName(k)}"></label><div class="row"><button class="primary" id="irsGo" disabled>Gravar no gabinete ${k + 1}</button></div>` });
+  $('irsFile').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const wav = parseWav(new Uint8Array(await f.arrayBuffer())), v = validateIr(wav);
+      $('irsRep').innerHTML = `${f.name}: ${wav.rate} Hz, ${wav.frames} amostras` + (v.errors.length ? `<br><b class="bad">${v.errors.join('; ')}</b>` : '');
+      next = v.ok ? convertIr(wav) : null; if (next && !validateIrSector(next).ok) next = null;
+      if (next && !$('irsName').value.trim().replace(/^Cab \d+$/, '')) $('irsName').value = f.name.replace(/\.wav$/i, '').slice(0, 28);
+    } catch (err) { $('irsRep').innerHTML = `<b class="bad">${err.message}</b>`; next = null; }
+    draw();
+  };
+  $('irsGo').onclick = async () => {
+    const name = $('irsName').value.trim(); closeModal();
+    if (await irCommit(next, 'Gravar o IR novo', k)) { const n = irNames(); n[k] = name.slice(0, 28); localStorage.setItem(IRN_KEY, JSON.stringify(n)); renderIrGrid(); }
+  };
+  draw();
+}
+renderIrGrid();
 $('irWrite').onclick = () => lastIr && irCommit(lastIr, 'Gravar o IR convertido');
 $('irRestore').onclick = () => { const slot = +$('irSlot').value - 1; if (!link.readIr?.[slot]) return log('block', 'Sem IR original lido para este slot.'); irCommit(link.readIr[slot], 'Restaurar o IR ORIGINAL (da leitura)'); };
 
@@ -634,5 +701,15 @@ renderMode(); renderProfiles(); renderFxLib(); renderFxForm(); renderFxTable(); 
 
 // ---------- Sincronizacao (MongoDB via API) ----------
 function renderSync() { const c = getCfg(); $('syUrl').value = c?.url || DEFAULT_URL; $('syKey').value = c?.key || ''; $('syState').textContent = c ? `${syncStatus.state}${syncStatus.msg ? ' · ' + syncStatus.msg : ''}` : 'desligada (sem chave): os dados ficam só neste navegador'; }
-$('sySave').onclick = async () => { setCfg($('syUrl').value.trim(), $('syKey').value.trim()); $('syState').textContent = 'sincronizando…'; const ch = await pullAll(() => location.reload()); if (!ch) renderSync(); };
+$('sySave').onclick = async () => {
+  const url = ($('syUrl').value.trim() || DEFAULT_URL).replace(/\/$/, ''); setCfg(url, $('syKey').value.trim());
+  $('syState').textContent = 'acordando o servidor (até 1 min)…';
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 75000);
+    const h = await fetch(url + '/api/health', { signal: ctl.signal }).then((r) => r.json()).finally(() => clearTimeout(t));
+    if (!h.ok) { $('syState').textContent = 'servidor no ar, mas o banco falhou: ' + (h.mongo || '?'); return; }
+  } catch { $('syState').textContent = 'servidor não respondeu (fora do ar ou endereço errado)'; return; }
+  $('syState').textContent = 'sincronizando…'; const ch = await pullAll(() => location.reload()); if (!ch) renderSync();
+  if (syncStatus.state === 'erro' && /401/.test(syncStatus.msg)) $('syState').textContent = 'chave da API errada (confira a API_KEY no Render)';
+};
 renderSync();

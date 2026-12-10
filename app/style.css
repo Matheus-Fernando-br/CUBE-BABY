@@ -332,3 +332,18 @@ img,svg{max-width:100%}
 .stomp.slotst.named{width:104px;height:104px}.stomp.empty .nm{color:var(--mut);font-weight:400}
 .ren{background:transparent;border:0;color:var(--mut);cursor:pointer;font-size:12px}.ren:hover{color:var(--acc)}
 @media(max-width:600px){.slotgrid{gap:8px}.slotcard{padding:10px}.stomp.slotst.named{width:84px;height:84px}.stomp.named .nm{font-size:10px}}
+
+/* Gabinetes (IR) */
+.irgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:12px}
+.ircard{display:grid;gap:8px;padding:12px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+.irhead{display:flex;align-items:center;gap:8px}.irhead b{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--acc-soft);color:var(--acc);font-size:13px}.irhead .nm{flex:1;font-weight:600}
+.ircurve{width:100%;height:70px;background:rgba(0,0,0,.25);border-radius:8px}.ircurve path{fill:none;stroke:var(--acc);stroke-width:2}.ircurve path.old{stroke:#7e8896}.ircurve path.new{stroke:var(--ok,#4ade80)}.ircurve .grid{stroke:#2a2f38;stroke-dasharray:3 4}
+.irax{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);margin-top:-4px}
+.irempty{height:70px;display:grid;place-items:center;color:var(--mut);font-size:12px;border:1px dashed var(--line2);border-radius:8px}
+.irbtns{gap:6px}.irbtns button{padding:6px 10px}.chg{color:var(--ok,#4ade80)}
+.lg{display:inline-block;width:14px;height:3px;vertical-align:middle;margin:0 4px 0 8px}.lg.old{background:#7e8896}.lg.new{background:var(--ok,#4ade80)}
+.checks{display:grid;gap:6px;margin:10px 0}.chk{display:flex;gap:8px;align-items:center;color:var(--mut)}.chk.ok{color:var(--ok,#4ade80)}.chk button{padding:4px 10px;font-size:12px}
+.bad{color:#ff6b6b}
+
+.bi{vertical-align:-3px;margin-right:6px}
+button.danger:hover{border-color:#ff6b6b;color:#ff6b6b}

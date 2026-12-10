@@ -67,7 +67,7 @@
 <nav class="tabs" id="tabs">
   <button data-v="conn" class="on"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>Conexão</button>
   <button data-v="pedO" data-only="ORIGINAL"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Pedaleira</button>
-  <button data-v="ir" data-only="ORIGINAL"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-7 4 14 3-10 2 5 2-2h4"/></svg>IR</button>
+  <button data-v="ir"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-7 4 14 3-10 2 5 2-2h4"/></svg>IR</button>
   <button data-v="play" data-only="MODIFICADO"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Pedaleira</button>
   <button data-v="editor" data-only="MODIFICADO"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Editor de slots</button>
   <span class="ink"></span>
@@ -78,7 +78,8 @@
     <h2>Sincronização (MongoDB)</h2>
     <p class="note">Guarda a biblioteca de efeitos e os perfis no seu banco, para abrir em qualquer aparelho. Sem chave, tudo fica só neste navegador.</p>
     <label class="fld">Endereço da API <input id="syUrl" type="url"></label>
-    <label class="fld">Chave da API <input id="syKey" type="password" autocomplete="off"></label>
+    <label class="fld">Chave da API <input id="syKey" type="password" autocomplete="off" placeholder="a senha API_KEY do serviço cubebaby-api no Render"></label>
+    <p class="muted">A chave é o valor da variável <b>API_KEY</b> do serviço <i>cubebaby-api</i> no Render (Environment). O servidor gratuito dorme: a primeira conexão pode levar até 1 minuto.</p>
     <div class="row"><button id="sySave" class="primary">Salvar e sincronizar</button><span id="syState" class="muted"></span></div>
   </div>
   <div class="card">
@@ -119,6 +120,11 @@
 
 <section id="ir" class="view">
   <div class="card">
+    <div class="split"><div><h2>Gabinetes (IR)</h2><p class="muted">Os 8 IRs gravados na pedaleira. A curva mostra o timbre de cada um (graves à esquerda, agudos à direita). Clique em <b>Trocar</b> para gravar um WAV seu num gabinete.</p></div></div>
+    <div id="irGrid" class="irgrid"></div>
+  </div>
+  <div hidden>
+  <div class="card">
     <h2>Importar IR (WAV)</h2>
     <p class="muted">Converte e valida o arquivo. Para gravar na pedaleira use o cartão abaixo.</p>
     <div class="row"><input type="file" id="irFile" accept=".wav"><label class="fld inline">Distância do microfone (%) <input type="number" id="irMic" value="0" min="0" max="100"></label></div>
@@ -135,13 +141,14 @@
     <div class="row"><button id="irWrite" class="primary" disabled>Gravar IR no slot</button><button id="irRestore" disabled>Restaurar IR original do slot</button></div>
     <div id="irMsg" class="muted"></div>
   </div>
+</div>
 </section>
 
 <!-- Modificado: Pedaleira = criar/editar efeitos e guardar na biblioteca -->
 <section id="play" class="view">
   <div class="card">
     <div class="split"><div><h2>Efeitos</h2><p class="muted">Crie, edite e exclua seus efeitos. No <b>Editor de slots</b> você escolhe qual efeito vai em cada pisada.</p></div>
-    <div class="row"><button id="fxNew" class="primary">Novo efeito</button><button id="fxDup">Duplicar</button><button id="fxDel">Excluir</button><button id="fxExp">Exportar</button><label class="file btn">Importar<input type="file" id="fxImp" accept=".json"></label></div></div>
+    <div class="row"><button id="fxNew" class="primary"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>Novo efeito</button><button id="fxDup"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Duplicar</button><button id="fxDel" class="danger"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Excluir</button><button id="fxExp"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Exportar</button><label class="file btn"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>Importar<input type="file" id="fxImp" accept=".json"></label></div></div>
     <div id="fxList" class="fxlist"></div>
   </div>
   <div class="card">

@@ -3,14 +3,22 @@
 import http from 'node:http';
 import { MongoClient } from 'mongodb';
 
-const { MONGODB_URI, API_KEY, DB_NAME = 'cubebaby', PORT = 10000, ALLOWED_ORIGINS = '' } = process.env;
-if (!MONGODB_URI || !API_KEY) { console.error('Defina MONGODB_URI e API_KEY'); process.exit(1); }
+const { API_KEY, DB_NAME = 'cubebaby', PORT = 10000, ALLOWED_ORIGINS = '' } = process.env;
+// Aceita o valor colado com aspas, espacos ou com "MONGODB_URI=" na frente.
+const MONGODB_URI = String(process.env.MONGODB_URI || '').trim().replace(/^MONGODB_URI\s*=\s*/i, '').replace(/^["'`]|["'`]$/g, '').trim();
+if (!API_KEY) { console.error('Defina API_KEY'); process.exit(1); }
 const origins = ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
 const ALLOWED_KEYS = /^cubebaby\.[a-z0-9.]+\.v\d+$/;
-const client = new MongoClient(MONGODB_URI);
-await client.connect();
-const kv = client.db(DB_NAME).collection('kv');
-console.log('Mongo conectado');
+// Nao derruba o servidor se o Mongo falhar: /api/health mostra o motivo (sem expor a senha).
+let kv = null, dbError = 'conectando…';
+async function connect() {
+  try {
+    if (!/^mongodb(\+srv)?:\/\//.test(MONGODB_URI)) throw new Error(`MONGODB_URI invalida: deve comecar com mongodb+srv:// (comeca com "${MONGODB_URI.slice(0, 12).replace(/:[^@]*@/, ':***@')}")`);
+    const client = new MongoClient(MONGODB_URI); await client.connect();
+    kv = client.db(DB_NAME).collection('kv'); dbError = null; console.log('Mongo conectado');
+  } catch (e) { dbError = String(e.message || e).replace(/\/\/[^@]*@/, '//***@'); console.error('Mongo: ' + dbError); setTimeout(connect, 30000); }
+}
+connect();
 
 const send = (res, code, obj, origin) => {
   const h = { 'content-type': 'application/json', 'access-control-allow-headers': 'content-type,x-api-key', 'access-control-allow-methods': 'GET,PUT,OPTIONS' };
@@ -23,7 +31,8 @@ http.createServer(async (req, res) => {
   const origin = req.headers.origin; const url = new URL(req.url, 'http://x');
   try {
     if (req.method === 'OPTIONS') return send(res, 204, {}, origin);
-    if (url.pathname === '/api/health') return send(res, 200, { ok: true }, origin);
+    if (url.pathname === '/api/health') return send(res, 200, { ok: !dbError, mongo: dbError || 'conectado' }, origin);
+    if (!kv) return send(res, 503, { error: 'banco indisponivel: ' + dbError }, origin);
     if (req.headers['x-api-key'] !== API_KEY) return send(res, 401, { error: 'chave invalida' }, origin);
     const m = url.pathname.match(/^\/api\/kv\/(.+)$/); const key = m && decodeURIComponent(m[1]);
     if (!key || !ALLOWED_KEYS.test(key)) return send(res, 404, { error: 'chave desconhecida' }, origin);
