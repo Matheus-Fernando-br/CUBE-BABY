@@ -22,7 +22,7 @@ export function slotToPresetBytes(slot, originalPreset16) {
 export function buildBankForSlot(profile, n, originalBank) {
   if (!profile || profile.slots?.length !== SLOT_COUNT) throw new Error(`perfil sem ${SLOT_COUNT} efeitos`);
   if (!originalBank || originalBank.length !== 48) throw new Error('banco original (lido da pedaleira) ausente');
-  const s = profile.slots[n - 1]; if (!s) throw new Error('efeito invalido: ' + n);
+  const s = profile.slots[n - 1]; if (!s) throw new Error('efeito invalido: ' + n); if (s.empty) throw new Error('slot vazio: ' + n);
   const one = slotToPresetBytes(s, originalBank.slice(0, 16));
   const bank = Uint8Array.from([...one, ...one, ...one]); const v = validateBank(bank);
   if (!v.ok) throw new Error('efeito invalido para a pedaleira: ' + v.errors.join('; '));

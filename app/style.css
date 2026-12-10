@@ -311,3 +311,24 @@ img,svg{max-width:100%}
 .pagetabs button{padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}
 .pagetabs button small{color:var(--mut);margin-left:4px}.pagetabs button.on{border-color:var(--acc);background:var(--acc-soft);box-shadow:0 0 12px var(--acc-soft)}
 #tapBtn.on{box-shadow:0 0 0 2px var(--mod,#4ade80),0 0 22px var(--mod,#4ade80)}
+
+/* Editor de slots (limpo) */
+.slotgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:14px}
+.slotcol{display:grid;gap:10px;align-content:start}.slotcol h4{margin:0;font-size:20px;color:var(--acc);text-align:center}
+.slotcard{padding:12px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--c,var(--acc));display:grid;gap:8px}
+.slotcard.active{box-shadow:0 0 0 1px var(--c,var(--acc)),0 0 16px rgba(90,169,255,.15)}
+.slotcard .ttl{font-size:14px}
+.fxrow{display:flex;align-items:center;gap:8px}.fxrow .nm{flex:1;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--c,var(--acc));flex:none;display:inline-block}
+.ico{background:transparent;border:1px solid var(--line);border-radius:8px;padding:4px 8px;cursor:pointer;color:var(--ink);font-size:14px}.ico:hover{border-color:var(--acc)}
+.addfx{border:1px dashed var(--line2);background:transparent;color:var(--mut);border-radius:10px;padding:10px;cursor:pointer;font:inherit}.addfx:hover{border-color:var(--acc);color:var(--ink)}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;max-height:55vh;overflow:auto;margin-bottom:10px}
+.pickitem{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:center;text-align:left;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}
+.pickitem small{grid-column:2;color:var(--mut);font-size:11px}.pickitem:hover{border-color:var(--c,var(--acc))}
+/* Dashboard: nome dentro do botao */
+.stompcell .ttl{font-size:14px}
+.stomp.named .nm{position:relative;z-index:1;font-size:11px;font-weight:600;line-height:1.15;max-width:76%;text-align:center;text-shadow:0 1px 3px #000}
+.stomp.named b+.nm{position:absolute;bottom:18px;font-size:10px;font-weight:500;color:var(--mut)}
+.stomp.slotst.named{width:104px;height:104px}.stomp.empty .nm{color:var(--mut);font-weight:400}
+.ren{background:transparent;border:0;color:var(--mut);cursor:pointer;font-size:12px}.ren:hover{color:var(--acc)}
+@media(max-width:600px){.slotgrid{gap:8px}.slotcard{padding:10px}.stomp.slotst.named{width:84px;height:84px}.stomp.named .nm{font-size:10px}}

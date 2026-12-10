@@ -140,7 +140,7 @@
 <!-- Modificado: Pedaleira = criar/editar efeitos e guardar na biblioteca -->
 <section id="play" class="view">
   <div class="card">
-    <div class="split"><div><h2>Biblioteca de efeitos</h2><p class="muted">Crie e edite efeitos aqui. Eles ficam guardados neste navegador; no <b>Editor de slots</b> você escolhe qual vai em cada slot.</p></div>
+    <div class="split"><div><h2>Efeitos</h2><p class="muted">Crie, edite e exclua seus efeitos. No <b>Editor de slots</b> você escolhe qual efeito vai em cada pisada.</p></div>
     <div class="row"><button id="fxNew" class="primary">Novo efeito</button><button id="fxDup">Duplicar</button><button id="fxDel">Excluir</button><button id="fxExp">Exportar</button><label class="file btn">Importar<input type="file" id="fxImp" accept=".json"></label></div></div>
     <div id="fxList" class="fxlist"></div>
   </div>
@@ -149,6 +149,7 @@
     <div id="fxForm"></div>
     <div id="fxWarn" class="warn"></div>
   </div>
+  <div hidden><!-- ferramentas antigas (simulador, medidor, tabela) mantidas ocultas -->
   <div class="card">
     <h2>Simulador de footswitch</h2>
     <div class="fs">
@@ -171,10 +172,17 @@
     <div id="mTable"></div>
   </div>
   <div class="card"><h2>Efeitos</h2><div id="fxTable"></div></div>
+  </div>
 </section>
 
 <!-- Modificado: Editor de slots = qual efeito vai em cada slot -->
 <section id="editor" class="view">
+  <div class="card">
+    <div class="split"><div><h2>Slots</h2><p class="muted">Escolha o efeito de cada pisada. No pedal: A+B curto = página 1, B+C curto = página 2. O C é só o tap do delay.</p></div><div id="edPages" class="pagetabs"></div></div>
+    <div id="slots" class="slotgrid"></div>
+    <div id="pedalState" class="muted"></div>
+  </div>
+  <div hidden>
   <div class="card">
     <div class="split">
       <h2>Slots · 8 no total</h2>
@@ -186,16 +194,16 @@
       </div>
     </div>
     <div id="pageBar" class="pages"></div>
-    <div id="slots" class="slots"></div>
     <p class="muted">Página 1 = efeitos 1–6 (limpos), página 2 = 7–12 (drive). Em cada página: A toque/duplo/longo, B toque/duplo/longo. C é só o tap do delay. Troca de página no pedal: A+B curto = página 1, B+C curto = página 2.</p>
   </div>
   <div class="card">
     <h2>Slot <span id="edTitle"></span></h2>
     <div id="edForm"></div>
     <div class="row"><button id="btnSaveSlots">Salvar</button></div>
-    <div id="pedalState" class="muted"></div>
+    
     <div id="edWarn" class="warn"></div>
   </div>
+</div>
 </section>
 </div>
 </main>

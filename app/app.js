@@ -5,7 +5,7 @@ import { ProfileStore, EffectLibrary, slotFromEffect } from './store.js';
 import { TapTempo, delayStepFromMs, msFromDelayStep } from './tap.js';
 import { LevelMeter, fmtDb } from './meter.js';
 import { PitchListener } from './tuner.js';
-import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
+import { newSlot, validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
 import { buildBankForSlot, pageOfSlot, PAGES } from './modified.js';
 import { parseWav, validateIr, convertIr } from './ir.js';
 import { buildBackup, verifyBackup, bankFromBackup } from './backup.js';
@@ -51,6 +51,7 @@ const fsm = new FootswitchFSM({}, (ev) => {
   if (ev.type === 'tuner') { if (loopOn) fsm.tunerActive = !!live && (live.mode & 0x80) !== 0; else (ev.active ? openTuner() : closeModal()); } // com a pedaleira, ela mesma liga o afinador
   if (ev.type === 'page') { setPage(ev.page); toast('Página ' + ev.page + (ev.page === 1 ? ' (limpos)' : ' (drive)'), 'ok'); }
   if (ev.type === 'tap') tapTick(ev.at);
+  if (ev.type === 'slot' && store.get(profileId).slots[ev.slot - 1]?.empty) { toast(`${gestureLabel(ev.slot)} (página ${pageOfSlot(ev.slot)}) está vazio`, 'bad'); return; }
   if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); if (link.input && link.output && lastRead) queueApply(ev.slot); else { renderDash(); renderPageBar(); } }
 });
 setInterval(() => fsm.tick(performance.now()), 10);
@@ -325,11 +326,28 @@ function renderProfiles() {
   $('selProfile').innerHTML = store.profiles.map((p) => `<option value="${p.id}" ${p.id === profileId ? 'selected' : ''}>${p.name}</option>`).join('');
   renderSlots(); renderEditor(); renderPageBar();
 }
+let edPage = 1;
 function renderSlots() {
   const p = store.get(profileId); if (!p) return;
-  $('slots').innerHTML = p.slots.map((s) => `<div class="slot ${s.slot === selSlot ? 'sel' : ''} ${fsm.activeSlot === s.slot ? 'active' : ''}" data-n="${s.slot}" style="--c:${s.color}">
-    <b><em>${s.slot}</em>${s.name}</b><span>Pág. ${pageOfSlot(s.slot)} · ${gestureLabel(s.slot)} · ${s.category}${s.reservedEffect && s.category !== 'reservado' ? ' · reservado' : ''}</span></div>`).join('');
-  $('slots').querySelectorAll('.slot').forEach((el) => (el.onclick = () => { selSlot = +el.dataset.n; renderSlots(); renderEditor(); renderPageBar(); }));
+  $('edPages').innerHTML = PAGES.map((x) => `<button class="${x.page === edPage ? 'on' : ''}" data-p="${x.page}">Página ${x.page}</button>`).join('');
+  $('edPages').querySelectorAll('button').forEach((b) => (b.onclick = () => { edPage = +b.dataset.p; renderSlots(); }));
+  const card = (n) => { const s = p.slots[n - 1], g = gestureOfSlot(n);
+    return `<div class="slotcard ${fsm.activeSlot === n ? 'active' : ''}" style="--c:${s.color}"><b class="ttl">${GESTURE_LABEL[g.gesture]} ${g.key}</b>${s.empty
+      ? `<button class="addfx" data-n="${n}">+ Adicionar efeito</button>`
+      : `<div class="fxrow"><i class="dot"></i><span class="nm">${s.name}</span><button class="ico" data-edit="${n}" title="Trocar efeito">✎</button><button class="ico" data-del="${n}" title="Excluir do slot">🗑</button></div>`}</div>`; };
+  $('slots').innerHTML = ['A', 'B'].map((k) => `<div class="slotcol"><h4>${k}</h4>${GESTURES.map((g) => card(slotFor(edPage, k, g))).join('')}</div>`).join('');
+  $('slots').querySelectorAll('[data-n],[data-edit]').forEach((b) => (b.onclick = () => pickEffect(+(b.dataset.n || b.dataset.edit))));
+  $('slots').querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { const n = +b.dataset.del; if (!confirm(`Tirar "${p.slots[n - 1].name}" deste slot?`)) return; p.slots[n - 1] = { ...newSlot(n), name: '', empty: true }; store.save(); renderSlots(); renderDash(); }));
+}
+function pickEffect(n) {
+  const p = store.get(profileId), g = gestureOfSlot(n);
+  openModal({ title: `Efeito para ${GESTURE_LABEL[g.gesture]} ${g.key} · página ${g.page}`, actions: [{ label: 'Cancelar' }],
+    body: `<div class="pick">${lib.items.map((e) => `<button class="pickitem" data-id="${e.id}" style="--c:${e.color}"><i class="dot"></i><b>${e.name}</b><small>${e.category}</small></button>`).join('')}</div><p class="muted">Para criar ou mudar um efeito, use a aba <b>Pedaleira</b>.</p>` });
+  $('modalBody').querySelectorAll('.pickitem').forEach((b) => (b.onclick = () => {
+    const e = lib.get(b.dataset.id); p.slots[n - 1] = slotFromEffect(n, e); store.save(); closeModal(); renderSlots(); renderDash();
+    toast(`“${e.name}” em ${GESTURE_LABEL[g.gesture]} ${g.key} (página ${g.page})`, 'ok');
+    if (modActive && fsm.activeSlot === n) queueApply(n);
+  }));
 }
 const gestureLabel = (n) => { const g = gestureOfSlot(n); return `${GESTURE_LABEL[g.gesture]} ${g.key}`; };
 function renderEditor() {
@@ -355,12 +373,10 @@ function renderFxForm() {
   $('fxForm').innerHTML = `<label>Nome <input id="fName" value="${e.name}"></label><label>Descrição <input id="fDesc" value="${e.description || ''}"></label>
     <div class="row"><label class="fld inline">Categoria <input id="fCat" value="${e.category}"></label><label class="fld inline">Cor <input type="color" id="fCol" value="${e.color}"></label></div>
     <div class="knobs">${SLOT_FIELDS.map(([k, l, lo, hi]) => knob(k, l, lo, hi)).join('')}${knob('volume', 'Volume', 0, 127, !vol)}</div>
-    <label class="switch"><input type="checkbox" id="fVolOn" ${vol ? 'checked' : ''}><span class="track"></span><span class="lbl">Definir volume (desligado = mantém o volume original do preset)</span></label>
-    <label>Efeito reservado (não nativo) <select id="fRes"><option value="">— nenhum —</option>${Object.keys(NATIVE_EFFECTS).filter((k) => !NATIVE_EFFECTS[k].native).map((k) => `<option ${e.reservedEffect === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>`;
+    <label class="switch"><input type="checkbox" id="fVolOn" ${vol ? 'checked' : ''}><span class="track"></span><span class="lbl">Definir volume (desligado = mantém o volume original do preset)</span></label>`;
   const upd = (patch) => { lib.update(selFx, patch); renderFxLib(); $('fxTitle').textContent = lib.get(selFx).name; $('fxWarn').textContent = validateSlot(lib.get(selFx)).join(' | '); };
   $('fName').oninput = (ev) => upd({ name: ev.target.value }); $('fDesc').oninput = (ev) => upd({ description: ev.target.value });
   $('fCat').oninput = (ev) => upd({ category: ev.target.value }); $('fCol').oninput = (ev) => upd({ color: ev.target.value });
-  $('fRes').onchange = (ev) => upd({ reservedEffect: ev.target.value || null });
   $('fVolOn').onchange = (ev) => { upd({ volume: ev.target.checked ? (e.volume ?? 80) : null }); renderFxForm(); };
   $('fxForm').querySelectorAll('[data-k]').forEach((el) => (el.oninput = () => { const v = Math.max(+el.min, Math.min(+el.max, +el.value || 0)); upd({ [el.dataset.k]: v }); $('fxForm').querySelectorAll(`[data-k="${el.dataset.k}"]`).forEach((x) => (x.value = v)); }));
   $('fxWarn').textContent = validateSlot(e).join(' | ');
@@ -519,6 +535,7 @@ $('dTuner').onclick = openTuner; $('dTunerM').onclick = openTuner;
 
 // ---------- Efeito direto pelo dashboard ----------
 async function activateSlot(n) {
+  if (store.get(profileId).slots[n - 1]?.empty) return toast('Slot vazio: adicione um efeito no Editor de slots.', 'bad');
   if (!pedalReady()) return; if (!getOriginal()) return toast('Leia a pedaleira antes (Configuração › Conexão).', 'bad');
   if (fsm.mode !== MODES.MODIFICADO) return;
   if (!modActive && live && live.preset <= 2) origPreset = live.preset;
@@ -552,11 +569,15 @@ function markLive() { if (live && live.preset <= 2) lastPreset = live.preset; co
 async function syncLive() { try { if (link.input && link.output) { live = await link.readLive(); markLive(); if (link.signatureSeen) pedalLoop(); } } catch { /* sem pedaleira */ } }
 // O acompanhamento da pedaleira (preset/modo/afinador/pedais) e feito pelo pedalLoop.
 const NO_CMD = '<p class="muted">O site ainda <b>não consegue acionar</b> isso na pedaleira: não existe comando conhecido (troca de programa MIDI foi testada e a pedaleira ignorou). Próximo passo: capturar o que o CubeSuite oficial envia.</p>';
+const PN_KEY = 'cubebaby.presetNames.v1';
+const presetNames = () => { try { return JSON.parse(localStorage.getItem(PN_KEY)) || ['', '', '']; } catch { return ['', '', '']; } };
 function renderDash() {
   const presets = lastRead ? decodePresetBank(lastRead.bank) : null;
-  $('dPresets').innerHTML = ['A', 'B', 'C'].map((l, i) => `<button class="stomp" data-i="${i}"><i></i><b>${l}</b><small>${presets ? 'amp ' + presets[i].type : 'preset'}</small></button>`).join('');
+  const pn = presetNames();
+  $('dPresets').innerHTML = ['A', 'B', 'C'].map((l, i) => `<div class="stompcell"><button class="stomp named" data-i="${i}"><i></i><b>${l}</b><span class="nm">${pn[i] || (presets ? 'amp ' + presets[i].type : 'preset')}</span></button><button class="ren" data-r="${i}" title="Renomear">✎ renomear</button></div>`).join('');
+  $('dPresets').querySelectorAll('.ren').forEach((b) => (b.onclick = () => { const i = +b.dataset.r, v = prompt(`Nome do preset ${'ABC'[i]}`, pn[i] || ''); if (v === null) return; pn[i] = v.trim().slice(0, 24); localStorage.setItem(PN_KEY, JSON.stringify(pn)); renderDash(); }));
   $('dNote').textContent = presets ? '' : 'Leia a pedaleira (Configuração › Conexão) para ver os valores de cada preset.';
-  $('dPresets').querySelectorAll('.stomp').forEach((b) => (b.onclick = async () => {
+  $('dPresets').querySelectorAll('button.stomp').forEach((b) => (b.onclick = async () => {
     const i = +b.dataset.i;
     if (!pedalReady()) return;
     const off = live && live.mode === 1 && live.preset === i; // tocar no ativo = nenhum preset (como na pedaleira)
@@ -569,7 +590,7 @@ function renderDash() {
   const pg = fsm.page;
   $('dPageTabs').innerHTML = PAGES.map((x) => `<button class="${x.page === pg ? 'on' : ''}" data-p="${x.page}">Página ${x.page} · ${x.page === 1 ? 'limpos' : 'drive'} <small>${x.page === 1 ? 'A+B' : 'B+C'}</small></button>`).join('');
   $('dPageTabs').querySelectorAll('button').forEach((b) => (b.onclick = () => setPage(+b.dataset.p)));
-  const cell = (n) => `<div class="stompcell"><small class="lbl">${gestureLabel(n)}</small><button class="stomp slotst ${fsm.activeSlot === n ? 'on' : ''}" data-n="${n}" style="--c:${prof.slots[n - 1].color}"><i></i><b>${n}</b></button><span class="desc">${prof.slots[n - 1].name}</span></div>`;
+  const cell = (n) => { const s = prof.slots[n - 1]; return `<div class="stompcell"><b class="ttl">${GESTURE_LABEL[gestureOfSlot(n).gesture]}</b><button class="stomp slotst named ${fsm.activeSlot === n ? 'on' : ''} ${s.empty ? 'empty' : ''}" data-n="${n}" style="--c:${s.color}"><i></i><span class="nm">${s.empty ? 'vazio' : s.name}</span></button></div>`; };
   const act = fsm.activeSlot ? prof?.slots[fsm.activeSlot - 1] : null;
   $('dSlots').innerHTML = !prof ? '' : ['A', 'B'].map((k) => `<div class="fscol"><h4>${k}</h4>${GESTURES.map((g) => cell(slotFor(pg, k, g))).join('')}</div>`).join('');
   $('tapCur').textContent = act ? `delay de “${act.name}”: ${act.delayMix ? Math.round(msFromDelayStep(act.delayTime)) + ' ms' : 'desligado'}` : 'escolha um efeito';
