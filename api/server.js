@@ -5,7 +5,10 @@ import { MongoClient } from 'mongodb';
 
 const { API_KEY, DB_NAME = 'cubebaby', PORT = 10000, ALLOWED_ORIGINS = '' } = process.env;
 // Aceita o valor colado com aspas, espacos ou com "MONGODB_URI=" na frente.
-const MONGODB_URI = String(process.env.MONGODB_URI || '').trim().replace(/^MONGODB_URI\s*=\s*/i, '').replace(/^["'`]|["'`]$/g, '').trim();
+const RAW_URI = String(process.env.MONGODB_URI || '').trim().replace(/^MONGODB_URI\s*=\s*/i, '').replace(/^["'`]|["'`]$/g, '').trim();
+// Se colaram so a senha do usuario do banco, monta o endereco do cluster (usuario cubebaby-api).
+const MONGO_HOST = process.env.MONGO_HOST || 'matheusfrm.t0btdy3.mongodb.net', MONGO_USER = process.env.MONGO_USER || 'cubebaby-api';
+const MONGODB_URI = /^mongodb(\+srv)?:\/\//.test(RAW_URI) || !RAW_URI ? RAW_URI : `mongodb+srv://${encodeURIComponent(MONGO_USER)}:${encodeURIComponent(RAW_URI)}@${MONGO_HOST}/?retryWrites=true&w=majority`;
 if (!API_KEY) { console.error('Defina API_KEY'); process.exit(1); }
 const origins = ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
 const ALLOWED_KEYS = /^cubebaby\.[a-z0-9.]+\.v\d+$/;
@@ -13,7 +16,7 @@ const ALLOWED_KEYS = /^cubebaby\.[a-z0-9.]+\.v\d+$/;
 let kv = null, dbError = 'conectando…';
 async function connect() {
   try {
-    if (!/^mongodb(\+srv)?:\/\//.test(MONGODB_URI)) throw new Error(`MONGODB_URI invalida: deve comecar com mongodb+srv:// (comeca com "${MONGODB_URI.slice(0, 12).replace(/:[^@]*@/, ':***@')}")`);
+    if (!/^mongodb(\+srv)?:\/\//.test(MONGODB_URI)) throw new Error('MONGODB_URI vazia ou invalida');
     const client = new MongoClient(MONGODB_URI); await client.connect();
     kv = client.db(DB_NAME).collection('kv'); dbError = null; console.log('Mongo conectado');
   } catch (e) { dbError = String(e.message || e).replace(/\/\/[^@]*@/, '//***@'); console.error('Mongo: ' + dbError); setTimeout(connect, 30000); }
