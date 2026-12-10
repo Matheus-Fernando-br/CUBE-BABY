@@ -14,6 +14,12 @@ export class TapTempo {
     return { ms: Math.round(ms), bpm: Math.round((60000 / ms) * 10) / 10, taps: this.taps.length };
   }
 }
-// Converte ms em passo do delay da pedaleira (0..31). A ESCALA REAL (ms por passo) ainda nao foi medida: faixa estimada, a calibrar.
-export const DELAY_MS_RANGE = [40, 1000];
-export const delayStepFromMs = (ms, [lo, hi] = DELAY_MS_RANGE, steps = 31) => Math.max(0, Math.min(steps, Math.round(((ms - lo) / (hi - lo)) * steps)));
+// Converte ms em passo do delay da pedaleira (0..31). Escala real do firmware (REA): atraso = 2400 + 450*passo amostras a 48 kHz
+// = 50 + 9,375 ms por passo (50..340 ms). Tempos maiores sao divididos por 2 (colcheia, semicolcheia) ate caber.
+export const DELAY_MS_RANGE = [50, 340.625];
+export const msFromDelayStep = (s) => 50 + 9.375 * s;
+export function delayStepFromMs(ms, steps = 31) {
+  if (!(ms > 0)) return 0;
+  let m = ms; while (m > DELAY_MS_RANGE[1] + 4) m /= 2;
+  return Math.max(0, Math.min(steps, Math.round((m - 50) / 9.375)));
+}

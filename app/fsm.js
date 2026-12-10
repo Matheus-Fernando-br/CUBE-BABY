@@ -117,6 +117,8 @@ export class FootswitchFSM {
       this._emit({ type: gesture === 'long' ? 'original-save' : 'original-preset', key, at: now });
       return;
     }
+    // Com o tap tempo ligado, A ou B so desligam o tap (o efeito atual continua; nao troca de slot).
+    if (this.tapMode && key !== 'C') { this.tapMode = false; this._emit({ type: 'tap-mode', active: false, at: now, exit: key }); return; }
     if (gesture === 'long' && key === 'C') { this.tapMode = !this.tapMode; this._emit({ type: 'tap-mode', active: this.tapMode, at: now }); return; }
     const slot = GESTURE_SLOT[gesture][key];
     if (!slot) return;

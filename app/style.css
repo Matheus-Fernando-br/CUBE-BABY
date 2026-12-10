@@ -294,3 +294,15 @@ img,svg{max-width:100%}
   .row{flex-wrap:wrap}
   input,select,button{min-height:40px}
 }
+
+/* Modificado: botoes estilo pedal por footswitch */
+#dSlots{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:14px 0}
+.fscol{display:grid;gap:12px;justify-items:center;padding:12px 6px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015)}
+.fscol h4{margin:0;font-size:22px;color:var(--acc)}
+.stompcell{display:grid;justify-items:center;gap:6px;text-align:center}
+.stompcell .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+.stompcell .desc{font-size:12px;color:var(--ink);max-width:130px;line-height:1.25}
+.stomp.slotst{width:92px;height:92px}.stomp.slotst b{font-size:26px}
+.stomp.slotst.on{box-shadow:0 0 0 2px var(--c,var(--acc)),0 0 20px var(--c,var(--acc))}
+.stomp.tap.on{box-shadow:0 0 0 2px var(--mod),0 0 20px var(--mod)}
+@media(max-width:600px){#dSlots{gap:6px}.fscol{padding:8px 2px}.stomp.slotst,.stomp.tap{width:72px;height:72px}.stompcell .desc{font-size:11px;max-width:96px}}

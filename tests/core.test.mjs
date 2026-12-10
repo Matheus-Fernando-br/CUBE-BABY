@@ -87,8 +87,9 @@ test('C longo liga o tap tempo; toques em C so marcam o tempo e nao trocam de sl
   run(f, 1600, 2400);
   assert.equal(ev.filter((e) => e.type === 'tap').length, 3);
   assert.equal(ev.filter((e) => e.type === 'slot').length, 0);
-  f.press('A', 3000); f.release('A', 3040); run(f, 3000, 3500); // slots continuam funcionando
-  assert.equal(ev.filter((e) => e.type === 'slot').at(-1).slot, 1);
-  f.press('C', 4000); run(f, 4000, 4800); f.release('C', 4850);
+  f.press('A', 3000); f.release('A', 3040); run(f, 3000, 3500); // A sai do tap sem trocar de slot
   assert.equal(f.tapMode, false);
+  assert.equal(ev.filter((e) => e.type === 'slot').length, 0);
+  f.press('A', 4000); f.release('A', 4040); run(f, 4000, 4500); // fora do tap, A volta a escolher slot
+  assert.equal(ev.filter((e) => e.type === 'slot').at(-1).slot, 1);
 });
