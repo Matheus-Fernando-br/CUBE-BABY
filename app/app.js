@@ -498,7 +498,7 @@ async function activateSlot(n) {
 }
 // Tap tempo (pedal C ou botao TAP): muda so o TIME do delay do efeito atual, aplica na pedaleira e salva no efeito.
 let tapTimer = null;
-function tapTick(at = performance.now()) { renderTap(tapper.tap(at)); const b = $('dTapC'); if (b) { b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 120); } clearTimeout(tapTimer); tapTimer = setTimeout(applyTap, 1200); }
+function tapTick(at = performance.now()) { renderTap(tapper.tap(at)); const b = $('tapBtn'); if (b) { b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 120); } clearTimeout(tapTimer); tapTimer = setTimeout(applyTap, 1200); }
 async function applyTap() {
   const r = tapper.result(), n = fsm.activeSlot; if (!r) return;
   if (!n) return toast('Escolha um efeito antes de marcar o tap', 'bad');
@@ -510,7 +510,7 @@ async function applyTap() {
 }
 // ---------- Tap tempo ----------
 function renderTap(r) {
-  $('tapOut').innerHTML = r ? `<b>${r.bpm} BPM</b> · ${r.ms} ms · delay ${Math.round(msFromDelayStep(delayStepFromMs(r.ms)))} ms (passo ${delayStepFromMs(r.ms)} de 31)` : 'Toque no TAP pelo menos 2 vezes.';
+  $('tapOut').innerHTML = r ? `<b>${r.bpm} BPM</b> · ${r.ms} ms · delay ${Math.round(msFromDelayStep(delayStepFromMs(r.ms)))} ms (passo ${delayStepFromMs(r.ms)} de 31)` : 'Toque no C pelo menos 2 vezes.';
 }
 $('tapBtn').onclick = () => tapTick();
 
@@ -542,11 +542,10 @@ function renderDash() {
   $('dPageTabs').querySelectorAll('button').forEach((b) => (b.onclick = () => setPage(+b.dataset.p)));
   const cell = (n) => `<div class="stompcell"><small class="lbl">${gestureLabel(n)}</small><button class="stomp slotst ${fsm.activeSlot === n ? 'on' : ''}" data-n="${n}" style="--c:${prof.slots[n - 1].color}"><i></i><b>${n}</b></button><span class="desc">${prof.slots[n - 1].name}</span></div>`;
   const act = fsm.activeSlot ? prof?.slots[fsm.activeSlot - 1] : null;
-  $('dSlots').innerHTML = !prof ? '' : ['A', 'B'].map((k) => `<div class="fscol"><h4>${k}</h4>${GESTURES.map((g) => cell(slotFor(pg, k, g))).join('')}</div>`).join('')
-    + `<div class="fscol"><h4>C</h4><div class="stompcell"><small class="lbl">Toque C (no ritmo)</small><button class="stomp tap" id="dTapC"><i></i><b>TAP</b></button><span class="desc">${act ? `delay de “${act.name}”: ${act.delayMix ? Math.round(msFromDelayStep(act.delayTime)) + ' ms' : 'desligado'}` : 'escolha um efeito'}</span></div>
-      <p class="muted center" style="font-size:12px">C não troca de efeito: só marca o tempo do delay do efeito atual e salva.</p></div>`;
+  $('dSlots').innerHTML = !prof ? '' : ['A', 'B'].map((k) => `<div class="fscol"><h4>${k}</h4>${GESTURES.map((g) => cell(slotFor(pg, k, g))).join('')}</div>`).join('');
+  $('tapCur').textContent = act ? `delay de “${act.name}”: ${act.delayMix ? Math.round(msFromDelayStep(act.delayTime)) + ' ms' : 'desligado'}` : 'escolha um efeito';
   $('dSlots').querySelectorAll('button.slotst').forEach((b) => (b.onclick = () => activateSlot(+b.dataset.n)));
-  $('dTapC').onclick = () => tapTick();
+
 }
 // Edit / Live preset: a pedaleira muda de modo por conta propria; o dashboard so orienta e, no Edit, le e guarda uma copia.
 async function saveEditedBank() {
