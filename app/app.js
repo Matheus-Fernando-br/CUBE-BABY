@@ -505,7 +505,7 @@ function renderIrGrid() {
   seedIrLib(); const irs = link.lastIr;
   $('irGrid').innerHTML = Array.from({ length: 8 }, (_, k) => { const sec = irs?.[k], users = irUsers(k), empty = sec && sameSector(sec, NEUTRAL_IR);
     return `<div class="ircard"><div class="irhead"><b>${k + 1}</b><span class="nm">${empty ? '<i class="muted">vazio</i>' : irName(k)}</span>
-      <button class="ico" data-iredit="${k}" title="Editar (nome / trocar o IR)" ${sec ? '' : 'disabled'}>${ICO.edit}</button><button class="ico" data-irdl="${k}" title="Baixar WAV" ${sec && !empty ? '' : 'disabled'}>${ICO.dl}</button><button class="ico" data-irdel="${k}" title="Tirar o IR desta posição" ${sec && !empty ? '' : 'disabled'}>${ICO.del}</button></div>
+      <button class="ico" data-iredit="${k}" title="Editar (nome / trocar o IR)" ${sec ? '' : 'disabled'}>${ICO.edit}</button></div>
       ${sec ? curveSvg([{ sector: sec }]) : '<div class="irempty">leia a pedaleira para ver</div>'}
       <small class="muted">${users.length ? 'Usado por: ' + users.join(', ') : 'Não usado agora'}</small></div>`; }).join('');
   $('irGrid').querySelectorAll('[data-iredit]').forEach((b) => (b.onclick = () => irEdit(+b.dataset.iredit)));

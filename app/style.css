@@ -271,7 +271,7 @@ body[data-page="dash"] #dash{display:grid}
 .stomp.on{box-shadow:0 0 0 2px var(--acc),0 0 18px var(--acc)}
 
 /* ---------- responsivo (celular/tablet) ---------- */
-html,body{max-width:100%;overflow-x:hidden}
+html,body{max-width:100%;overflow-x:clip}
 img,svg{max-width:100%}
 .stomprow{flex-wrap:wrap;justify-content:center}
 @media(max-width:900px){
@@ -292,7 +292,7 @@ img,svg{max-width:100%}
   .stomps{justify-content:center}
   .stomps{width:100%;display:flex;gap:8px;justify-content:center}
   .vsep{display:none}
-  #dSlots,.qgrid{grid-template-columns:1fr!important}
+  .qgrid{grid-template-columns:1fr!important}#dSlots{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   .modal-card{width:94vw;padding:18px}
   table{display:block;overflow-x:auto}
   .row{flex-wrap:wrap}
@@ -317,7 +317,7 @@ img,svg{max-width:100%}
 #tapBtn.on{box-shadow:0 0 0 2px var(--mod,#4ade80),0 0 22px var(--mod,#4ade80)}
 
 /* Editor de slots (limpo) */
-.slotgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:14px}
+.slotgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
 .slotcol{display:grid;gap:10px;align-content:start}.slotcol h4{margin:0;font-size:20px;color:var(--acc);text-align:center}
 .slotcard{padding:12px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--c,var(--acc));display:grid;gap:8px}
 .slotcard.active{box-shadow:0 0 0 1px var(--c,var(--acc)),0 0 16px rgba(90,169,255,.15)}
@@ -362,3 +362,14 @@ button.danger:hover{border-color:#ff6b6b;color:#ff6b6b}
 .knob.dis{opacity:.5}.knob.dis .pot{pointer-events:none}
 .modal-card.wide{width:min(980px,96vw)}
 #modalBody .fld.inline{display:flex;gap:8px;align-items:center}#modalBody .fld.inline input:not([type=color]){flex:1;width:100%;min-width:0}
+
+.tapcenter{display:flex;flex-direction:column;align-items:center;margin:14px auto 0}.tapout.center{text-align:center}
+.slotcol{min-width:0}.fxrow{min-width:0}.fxrow b,.fxrow span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:600px){.slotgrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.pagetabs{flex-wrap:nowrap}.pagetabs button{padding:7px 12px;font-size:13px;white-space:nowrap}.pagetabs button small{display:none}.fscol h4{font-size:18px}}
+@media(max-width:600px){#tabs button{padding-left:9px;padding-right:9px;font-size:13px}#tabs button svg{display:none}.irgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ircard,.irlibitem{padding:9px}.ircard .irax{display:none}.ircard .ircurve{height:46px}.irhead .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ircard small{font-size:11px}}
+@media(max-width:600px){#modalBody .row>.fld.inline{flex:1 1 100%!important}#modalBody .row>.fld.inline:has(input[type=color]){flex:0 0 auto!important}#modalBody .knobs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#modalBody .knob{padding:9px;gap:6px}#modalBody .kin{grid-template-columns:minmax(0,1fr) 34px;gap:6px}#modalBody .kin .pot{width:34px;height:34px}}
+.ircard,.irlibitem{min-width:0}.irhead .nm{flex:1;min-width:0}
+@media(max-width:600px){.irhead{gap:4px}.irhead .ico{padding:2px 5px;font-size:12px;min-height:30px}}
+.ircard,.irlibitem{grid-template-columns:minmax(0,1fr)}.irhead{min-width:0}
+@media(max-width:600px){.irlibitem .irhead{flex-wrap:wrap}.irlibitem .irhead .nm{flex:1 1 100%;white-space:normal;font-size:13px}.irlibitem .irhead .ico{flex:1}}
