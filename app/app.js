@@ -7,7 +7,7 @@ import { LevelMeter, fmtDb } from './meter.js';
 import { PitchListener } from './tuner.js';
 import { newSlot, validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
 import { buildBankForSlot, pageOfSlot, PAGES } from './modified.js';
-import { parseWav, validateIr, convertIr, parseIrSector, validateIrSector } from './ir.js';
+import { parseWav, validateIr, convertIr, parseIrSector, validateIrSector, buildIrSector } from './ir.js';
 import { buildBackup, verifyBackup, bankFromBackup } from './backup.js';
 import { decodePresetBank, encodePresetBank, validateBank, PRESET_FIELDS, PRESET_LIMITS, PRESET_ORDER } from './protocol.js';
 
@@ -266,13 +266,29 @@ $('btnSaveBackup').onclick = async () => {
 let bankEdit = null; // Uint8Array(48) em edição
 const FIELD_PT = { type: 'Tipo (preamp)', gain: 'Ganho', tone: 'Tom', reverb: 'Reverb', feedback: 'Feedback', volume: 'Volume', time: 'Tempo', mix: 'Mix', modulation: 'Modulação', cabinet: 'Gabinete IR', irSection: 'Seção IR', delaySection: 'Seção delay', toneSection: 'Seção tom' };
 function diffBank(a, b) { const d = []; for (let i = 0; i < 48; i++) if (a[i] !== b[i]) { const k = i % 16; d.push(`${PRESET_ORDER[(i / 16) | 0]}.${PRESET_FIELDS[k] || 'byte' + k}: ${a[i]} → ${b[i]}`); } return d; }
+// Potenciometro: arraste para cima/baixo (ou roda do mouse / setas) e o valor muda na hora.
+const POT_A = 135;
+function potHtml(v, lo, hi, attrs) { return `<div class="pot" tabindex="0" ${attrs} data-lo="${lo}" data-hi="${hi}" title="Arraste para cima/baixo ou use a roda"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" class="pring"/><circle cx="20" cy="20" r="11" class="pbody"/><line x1="20" y1="20" x2="20" y2="10" class="pmark" style="transform:rotate(${potDeg(v, lo, hi)}deg)"/></svg></div>`; }
+const potDeg = (v, lo, hi) => -POT_A + ((v - lo) / Math.max(1, hi - lo)) * 2 * POT_A;
+function bindPot(el, get, set, done = () => {}) {
+  const lo = +el.dataset.lo, hi = +el.dataset.hi, mark = el.querySelector('.pmark');
+  const apply = (v) => { v = Math.max(lo, Math.min(hi, Math.round(v))); if (v === get()) return; set(v); mark.style.transform = `rotate(${potDeg(v, lo, hi)}deg)`; };
+  el.onpointerdown = (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); const y0 = e.clientY, v0 = get(), per = 160 / Math.max(1, hi - lo);
+    el.onpointermove = (m) => apply(v0 + (y0 - m.clientY) / Math.min(per, 12)); el.onpointerup = () => { el.onpointermove = null; el.onpointerup = null; done(); }; };
+  el.onwheel = (e) => { e.preventDefault(); apply(get() + (e.deltaY < 0 ? 1 : -1)); clearTimeout(el._t); el._t = setTimeout(done, 350); };
+  el.onkeydown = (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); apply(get() + d); clearTimeout(el._t); el._t = setTimeout(done, 350); } };
+}
 function renderBank() {
   const base = lastRead?.bank;
   if (!base) { $('bankForm').textContent = 'Leia a pedaleira para carregar os valores.'; $('btnApply').disabled = true; $('bankReset').disabled = true; return; }
   if (!bankEdit) bankEdit = Uint8Array.from(link.lastBank || base);
-  const ref = link.lastBank || base;
-  $('bankForm').innerHTML = PRESET_ORDER.map((n, p) => `<fieldset><legend>Preset ${n}</legend>${PRESET_FIELDS.map((f, k) => `<label class="${bankEdit[p * 16 + k] !== ref[p * 16 + k] ? 'chg' : ''}">${FIELD_PT[f]} <input type="number" data-i="${p * 16 + k}" min="0" max="${PRESET_LIMITS[f]}" value="${bankEdit[p * 16 + k]}"> <span class="muted">0–${PRESET_LIMITS[f]}</span></label>`).join('')}</fieldset>`).join('');
-  $('bankForm').querySelectorAll('input').forEach((el) => (el.onchange = () => { bankEdit[+el.dataset.i] = +el.value; renderBank(); }));
+  const ref = link.lastBank || base, pn = presetNames();
+  $('bankForm').innerHTML = PRESET_ORDER.map((n, p) => `<fieldset><legend>Preset ${n}${pn[p] ? ' · ' + pn[p] : ''} <button class="ren" data-r="${p}" title="Renomear">✎ renomear</button></legend>${PRESET_FIELDS.map((f, k) => { const ix = p * 16 + k, lim = PRESET_LIMITS[f];
+    return `<div class="brow ${bankEdit[ix] !== ref[ix] ? 'chg' : ''}"><span>${FIELD_PT[f]}</span><input type="number" data-i="${ix}" min="0" max="${lim}" value="${bankEdit[ix]}">${lim > 1 ? potHtml(bankEdit[ix], 0, lim, `data-pi="${ix}"`) : '<i></i>'}<small class="muted">0–${lim}</small></div>`; }).join('')}</fieldset>`).join('');
+  $('bankForm').querySelectorAll('input').forEach((el) => (el.onchange = () => { bankEdit[+el.dataset.i] = Math.max(0, Math.min(+el.max, +el.value || 0)); renderBank(); }));
+  $('bankForm').querySelectorAll('.pot').forEach((el) => { const ix = +el.dataset.pi, inp = $('bankForm').querySelector(`input[data-i="${ix}"]`);
+    bindPot(el, () => bankEdit[ix], (v) => { bankEdit[ix] = v; inp.value = v; inp.closest('.brow').classList.toggle('chg', v !== ref[ix]); }, () => renderBank()); });
+  $('bankForm').querySelectorAll('.ren').forEach((b) => (b.onclick = () => { const i = +b.dataset.r, v = prompt(`Nome do preset ${'ABC'[i]}`, pn[i] || ''); if (v === null) return; pn[i] = v.trim().slice(0, 24); localStorage.setItem(PN_KEY, JSON.stringify(pn)); renderBank(); renderDash(); }));
   const changed = diffBank(ref, bankEdit).length, v = validateBank(bankEdit);
   $('btnApply').disabled = !changed || !v.ok; $('bankReset').disabled = !changed;
   $('bankMsg').textContent = !v.ok ? 'Valores fora dos limites: ' + v.errors.join('; ') : changed ? `${changed} alteração(ões) pendente(s). ${link.backupComplete ? '' : 'Salve o backup para gravar. '}${$('readOnly').checked ? 'Desmarque Somente leitura para gravar.' : ''}` : '';
@@ -363,28 +379,40 @@ function renderEditor() {
 // ---- Biblioteca de efeitos (aba Pedaleira do modo Modificado) ----
 function renderFxLib() {
   $('fxList').innerHTML = lib.items.map((e) => `<button class="fxitem ${e.id === selFx ? 'sel' : ''}" data-id="${e.id}" style="border-left:3px solid ${e.color}"><b>${e.name}</b><small>${e.category}${e.fidelity != null ? ' · fidelidade ' + e.fidelity + '%' : ''}</small></button>`).join('');
-  $('fxList').querySelectorAll('.fxitem').forEach((el) => (el.onclick = () => { selFx = el.dataset.id; renderFxLib(); renderFxForm(); }));
+  $('fxList').querySelectorAll('.fxitem').forEach((el) => { el.onclick = () => { selFx = el.dataset.id; renderFxLib(); }; el.ondblclick = () => openFxEditor(el.dataset.id); });
 }
-function renderFxForm() {
-  const e = lib.get(selFx); if (!e) { $('fxForm').innerHTML = '<p class="muted">Nenhum efeito.</p>'; return; }
-  $('fxTitle').textContent = e.name;
-  const vol = e.volume !== null && e.volume !== undefined;
-  const knob = (k, l, lo, hi, dis = false) => `<div class="knob"><div><span>${l}${k === 'mod' ? ` <i>${modKind(e[k])}</i>` : ''}${k === 'irSlot' ? ` <i>${e.irSlot == null ? 'o do preset original' : e.irSlot ? irName(e.irSlot - 1) : 'desligado'}</i>` : ''}</span><span>${lo}–${hi}</span></div><input type="range" data-k="${k}" min="${lo}" max="${hi}" value="${e[k] ?? 0}" ${dis ? 'disabled' : ''}><input type="number" data-k="${k}" min="${lo}" max="${hi}" value="${e[k] ?? 0}" ${dis ? 'disabled' : ''}></div>`;
-  $('fxForm').innerHTML = `<label>Nome <input id="fName" value="${e.name}"></label><label>Descrição <input id="fDesc" value="${e.description || ''}"></label>
-    <div class="row"><label class="fld inline">Categoria <input id="fCat" value="${e.category}"></label><label class="fld inline">Cor <input type="color" id="fCol" value="${e.color}"></label></div>
-    <div class="knobs">${SLOT_FIELDS.map(([k, l, lo, hi]) => knob(k, l, lo, hi)).join('')}${knob('volume', 'Volume', 0, 127, !vol)}</div>
-    <label class="switch"><input type="checkbox" id="fVolOn" ${vol ? 'checked' : ''}><span class="track"></span><span class="lbl">Definir volume (desligado = mantém o volume original do preset)</span></label>`;
-  const upd = (patch) => { lib.update(selFx, patch); renderFxLib(); $('fxTitle').textContent = lib.get(selFx).name; $('fxWarn').textContent = validateSlot(lib.get(selFx)).join(' | '); };
-  $('fName').oninput = (ev) => upd({ name: ev.target.value }); $('fDesc').oninput = (ev) => upd({ description: ev.target.value });
-  $('fCat').oninput = (ev) => upd({ category: ev.target.value }); $('fCol').oninput = (ev) => upd({ color: ev.target.value });
-  $('fVolOn').onchange = (ev) => { upd({ volume: ev.target.checked ? (e.volume ?? 80) : null }); renderFxForm(); };
-  $('fxForm').querySelectorAll('[data-k]').forEach((el) => (el.oninput = () => { const v = Math.max(+el.min, Math.min(+el.max, +el.value || 0)); upd({ [el.dataset.k]: v }); $('fxForm').querySelectorAll(`[data-k="${el.dataset.k}"]`).forEach((x) => (x.value = v)); }));
-  $('fxWarn').textContent = validateSlot(e).join(' | ');
+function renderFxForm() { /* edicao agora e no pop-up (openFxEditor) */ }
+// Pop-up de edicao do efeito: mexe numa copia; "Salvar alterações" grava, "Descartar" desfaz.
+function openFxEditor(id, isNew = false) {
+  const orig = lib.get(id); if (!orig) return; const d = structuredClone(orig);
+  const irLbl = () => (d.irSlot == null ? 'o do preset original' : d.irSlot ? irName(d.irSlot - 1) : 'desligado');
+  const tag = (k) => (k === 'mod' ? modKind(d.mod) : k === 'irSlot' ? irLbl() : '');
+  const knob = (k, l, lo, hi, dis = false) => `<div class="knob ${dis ? 'dis' : ''}"><div><span>${l} <i data-tag="${k}">${tag(k)}</i></span><span>${lo}–${hi}</span></div><div class="kin"><input type="number" data-k="${k}" min="${lo}" max="${hi}" value="${d[k] ?? 0}" ${dis ? 'disabled' : ''}>${potHtml(d[k] ?? 0, lo, hi, `data-pk="${k}"`)}</div></div>`;
+  const draw = () => {
+    const vol = d.volume !== null && d.volume !== undefined;
+    $('modalBody').innerHTML = `<div class="row"><label class="fld inline" style="flex:1">Nome <input id="fName" value="${d.name}"></label><label class="fld inline">Cor <input type="color" id="fCol" value="${d.color}"></label></div>
+      <div class="row"><label class="fld inline" style="flex:2">Descrição <input id="fDesc" value="${d.description || ''}"></label><label class="fld inline" style="flex:1">Categoria <input id="fCat" value="${d.category}"></label></div>
+      <div class="knobs">${SLOT_FIELDS.map(([k, l, lo, hi]) => knob(k, l, lo, hi)).join('')}${knob('volume', 'Volume', 0, 127, !vol)}</div>
+      <label class="switch"><input type="checkbox" id="fVolOn" ${vol ? 'checked' : ''}><span class="track"></span><span class="lbl">Definir volume (desligado = mantém o volume original do preset)</span></label><div id="fWarn" class="warn"></div>`;
+    const warn = () => ($('fWarn').textContent = validateSlot(d).filter((m) => !/não disponível/.test(m)).join(' | '));
+    $('fName').oninput = (ev) => (d.name = ev.target.value); $('fDesc').oninput = (ev) => (d.description = ev.target.value);
+    $('fCat').oninput = (ev) => (d.category = ev.target.value); $('fCol').oninput = (ev) => (d.color = ev.target.value);
+    $('fVolOn').onchange = (ev) => { d.volume = ev.target.checked ? (d.volume ?? 80) : null; draw(); };
+    const setK = (k, v) => { d[k] = v; $('modalBody').querySelector(`input[data-k="${k}"]`).value = v; const t = $('modalBody').querySelector(`[data-tag="${k}"]`); if (t) t.textContent = tag(k); warn(); };
+    $('modalBody').querySelectorAll('input[data-k]').forEach((el) => (el.onchange = () => { const v = Math.max(+el.min, Math.min(+el.max, Math.round(+el.value || 0))); setK(el.dataset.k, v); const p = $('modalBody').querySelector(`.pot[data-pk="${el.dataset.k}"] .pmark`); if (p) p.style.transform = `rotate(${potDeg(v, +el.min, +el.max)}deg)`; }));
+    $('modalBody').querySelectorAll('.pot').forEach((el) => { const k = el.dataset.pk; if (k === 'volume' && (d.volume == null)) return; bindPot(el, () => d[k] ?? 0, (v) => setK(k, v)); });
+    warn();
+  };
+  openModal({ title: isNew ? 'Novo efeito' : 'Editar efeito', cls: 'wide', actions: [
+    { label: 'Descartar', onClick: () => { if (isNew) { lib.remove(id); selFx = lib.items[0]?.id; renderFxLib(); } } },
+    { label: 'Salvar alterações', primary: true, onClick: () => { if (!d.name.trim()) { toast('Dê um nome ao efeito', 'bad'); return true; } const { id: _, ...patch } = d; lib.update(id, patch); renderFxLib(); toast('Efeito salvo', 'ok'); } }] , body: '' });
+  draw();
 }
 function renderFxTable() {
   $('fxTable').innerHTML = `<table><tr><th>Efeito</th><th>Status</th></tr>${Object.keys(NATIVE_EFFECTS).map((k) => { const st = effectStatus(k); return `<tr><td>${k}</td><td class="${st.native ? '' : 'na'}">${st.label}</td></tr>`; }).join('')}</table><p class="muted">Alternativas para efeitos não nativos: ${ALTERNATIVES.join('; ')}.</p>`;
 }
-$('fxNew').onclick = () => { selFx = lib.add({ name: 'Novo efeito' }).id; renderFxLib(); renderFxForm(); };
+$('fxNew').onclick = () => { selFx = lib.add({ name: 'Novo efeito' }).id; renderFxLib(); openFxEditor(selFx, true); };
+$('fxEdit').onclick = () => selFx && openFxEditor(selFx);
 $('fxDup').onclick = () => { if (selFx) { selFx = lib.duplicate(selFx).id; renderFxLib(); renderFxForm(); } };
 $('fxDel').onclick = () => { if (lib.items.length > 1 && confirm('Excluir este efeito da biblioteca? (slots que já o usam não mudam)')) { lib.remove(selFx); selFx = lib.items[0].id; renderFxLib(); renderFxForm(); } };
 $('fxExp').onclick = () => dl('cubebaby-efeitos.json', lib.exportJson());
@@ -429,12 +457,25 @@ Confirmar?`)) return log('info', 'Gravação de IR cancelada.');
   catch (e) { log('block', 'Gravação de IR falhou: ' + e.message); renderIrWrite(); renderIrGrid(); return false; }
   renderIrWrite(); renderIrGrid(); return true;
 }
-// ---------- Gabinetes (IR): ver os 8, renomear, trocar por um WAV, restaurar, baixar ----------
-const IRN_KEY = 'cubebaby.irNames.v1';
+// ---------- Gabinetes (IR): 8 posicoes na pedaleira + biblioteca de IRs (banco, sincronizado) ----------
+const IRN_KEY = 'cubebaby.irnames.v1', IRL_KEY = 'cubebaby.irlib.v1';
 const irNames = () => { try { return JSON.parse(localStorage.getItem(IRN_KEY)) || []; } catch { return []; } };
 const irName = (k) => irNames()[k] || 'Cab ' + (k + 1);
-// Resposta em frequencia (DFT em 40 frequencias log 80 Hz..16 kHz), normalizada em dB
-function irCurve(sector) {
+const setIrName = (k, v) => { const n = irNames(); n[k] = String(v).trim().slice(0, 28); localStorage.setItem(IRN_KEY, JSON.stringify(n)); };
+const b64 = (u8) => { let s = ''; for (const b of u8) s += String.fromCharCode(b); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const irLib = () => { try { return JSON.parse(localStorage.getItem(IRL_KEY)) || []; } catch { return []; } };
+const saveIrLib = (l) => localStorage.setItem(IRL_KEY, JSON.stringify(l));
+const sameSector = (a, b) => a && b && a.length === b.length && a.every((v, i) => v === b[i]);
+// IR "vazio": impulso unico = resposta plana (sem gabinete). Usado ao excluir o IR de uma posicao.
+const NEUTRAL_IR = (() => { const s = new Float32Array(512); s[0] = 0.97; return buildIrSector(s); })();
+// Guarda na biblioteca os IRs lidos da pedaleira (uma vez), para poder voltar a eles.
+function seedIrLib() {
+  if (!link.readIr) return; const lib = irLib(); let add = 0;
+  link.readIr.forEach((sec, k) => { if (!sameSector(sec, NEUTRAL_IR) && !lib.some((x) => sameSector(unb64(x.sector), sec))) { lib.push({ id: Math.random().toString(36).slice(2, 10), name: 'Original Cab ' + (k + 1), sector: b64(sec), at: new Date().toISOString() }); add++; } });
+  if (add) saveIrLib(lib);
+}
+function irCurve(sector) { // resposta em frequencia (40 pontos log 80 Hz..16 kHz), normalizada em dB
   const { samples } = parseIrSector(sector), N = 40, out = [];
   for (let i = 0; i < N; i++) {
     const f = 80 * Math.pow(16000 / 80, i / (N - 1)), w = (2 * Math.PI * f) / 48000; let re = 0, im = 0;
@@ -443,58 +484,73 @@ function irCurve(sector) {
   }
   const mx = Math.max(...out); return out.map((v) => Math.max(-36, v - mx));
 }
-function curveSvg(curves) { // curves: [{sector, cls}]
-  const W = 220, H = 70, path = (c) => c.map((v, i) => `${i ? 'L' : 'M'}${((i / (c.length - 1)) * W).toFixed(1)},${((-v / 36) * (H - 6) + 3).toFixed(1)}`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" class="ircurve" preserveAspectRatio="none"><line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" class="grid"/>${curves.map((c) => `<path d="${path(irCurve(c.sector))}" class="${c.cls || ''}"/>`).join('')}</svg><div class="irax"><span>grave</span><span>médio</span><span>agudo</span></div>`;
+function curveSvg(curves, axis = true) {
+  const W = 220, H = 64, path = (c) => c.map((v, i) => `${i ? 'L' : 'M'}${((i / (c.length - 1)) * W).toFixed(1)},${((-v / 36) * (H - 6) + 3).toFixed(1)}`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="ircurve" preserveAspectRatio="none"><line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" class="grid"/>${curves.map((c) => `<path d="${path(irCurve(c.sector))}" class="${c.cls || ''}"/>`).join('')}</svg>${axis ? '<div class="irax"><span>grave</span><span>médio</span><span>agudo</span></div>' : ''}`;
 }
+function irWav(sector) { // WAV float 32 bits, 48 kHz, mono (512 amostras)
+  const { samples } = parseIrSector(sector), n = samples.length, buf = new ArrayBuffer(44 + n * 4), dv = new DataView(buf), w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); dv.setUint32(4, 36 + n * 4, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 3, true); dv.setUint16(22, 1, true); dv.setUint32(24, 48000, true); dv.setUint32(28, 192000, true); dv.setUint16(32, 4, true); dv.setUint16(34, 32, true); w(36, 'data'); dv.setUint32(40, n * 4, true);
+  samples.forEach((v, i) => dv.setFloat32(44 + i * 4, v, true)); return new Uint8Array(buf);
+}
+const fileName = (s) => s.replace(/[^\w\-]+/g, '_');
 function irUsers(k) {
-  const u = [];
-  const ob = getOriginal()?.bank || (lastRead && (link.lastBank || lastRead.bank)); if (!ob) return u;
+  const u = []; const ob = getOriginal()?.bank || (lastRead && (link.lastBank || lastRead.bank)); if (!ob) return u;
   const pr = decodePresetBank(ob); pr.forEach((p, i) => { if (p.cabinet === k + 1) u.push('Preset ' + 'ABC'[i]); });
   const fx = store.get(profileId)?.slots.filter((s) => !s.empty && (s.irSlot == null ? pr[0].cabinet : s.irSlot) === k + 1).length; if (fx) u.push(fx + ' efeito(s) do Modificado');
   return u;
 }
+const ICO = { edit: '✎', del: '🗑', dl: '⬇' };
 function renderIrGrid() {
-  const irs = link.lastIr;
-  $('irGrid').innerHTML = Array.from({ length: 8 }, (_, k) => { const sec = irs?.[k], users = irUsers(k), changed = sec && link.readIr?.[k] && sec.some((b, i) => b !== link.readIr[k][i]);
-    return `<div class="ircard"><div class="irhead"><b>${k + 1}</b><span class="nm">${irName(k)}</span><button class="ico" data-irren="${k}" title="Renomear">✎</button></div>
+  seedIrLib(); const irs = link.lastIr;
+  $('irGrid').innerHTML = Array.from({ length: 8 }, (_, k) => { const sec = irs?.[k], users = irUsers(k), empty = sec && sameSector(sec, NEUTRAL_IR);
+    return `<div class="ircard"><div class="irhead"><b>${k + 1}</b><span class="nm">${empty ? '<i class="muted">vazio</i>' : irName(k)}</span>
+      <button class="ico" data-iredit="${k}" title="Editar (nome / trocar o IR)" ${sec ? '' : 'disabled'}>${ICO.edit}</button><button class="ico" data-irdl="${k}" title="Baixar WAV" ${sec && !empty ? '' : 'disabled'}>${ICO.dl}</button><button class="ico" data-irdel="${k}" title="Tirar o IR desta posição" ${sec && !empty ? '' : 'disabled'}>${ICO.del}</button></div>
       ${sec ? curveSvg([{ sector: sec }]) : '<div class="irempty">leia a pedaleira para ver</div>'}
-      <small class="muted">${users.length ? 'Usado por: ' + users.join(', ') : 'Não usado agora'}${changed ? ' · <b class="chg">trocado</b>' : ''}</small>
-      <div class="row irbtns"><button class="primary" data-irswap="${k}" ${sec ? '' : 'disabled'}>⇄ Trocar</button><button data-irdl="${k}" ${sec ? '' : 'disabled'} title="Baixar">⬇</button>${changed ? `<button data-irorig="${k}" title="Voltar ao IR lido">↺</button>` : ''}</div></div>`; }).join('');
-  $('irGrid').querySelectorAll('[data-irren]').forEach((b) => (b.onclick = () => { const k = +b.dataset.irren, v = prompt('Nome do gabinete ' + (k + 1), irName(k)); if (v === null) return; const n = irNames(); n[k] = v.trim().slice(0, 28); localStorage.setItem(IRN_KEY, JSON.stringify(n)); renderIrGrid(); }));
-  $('irGrid').querySelectorAll('[data-irdl]').forEach((b) => (b.onclick = () => { const k = +b.dataset.irdl; dl(`cab-${k + 1}-${irName(k).replace(/\W+/g, '_')}.bin`, link.lastIr[k], 'application/octet-stream'); }));
-  $('irGrid').querySelectorAll('[data-irorig]').forEach((b) => (b.onclick = () => { const k = +b.dataset.irorig; irCommit(link.readIr[k], 'Voltar ao IR lido da pedaleira', k); }));
-  $('irGrid').querySelectorAll('[data-irswap]').forEach((b) => (b.onclick = () => irSwap(+b.dataset.irswap)));
+      <small class="muted">${users.length ? 'Usado por: ' + users.join(', ') : 'Não usado agora'}</small></div>`; }).join('');
+  $('irGrid').querySelectorAll('[data-iredit]').forEach((b) => (b.onclick = () => irEdit(+b.dataset.iredit)));
+  $('irGrid').querySelectorAll('[data-irdl]').forEach((b) => (b.onclick = () => { const k = +b.dataset.irdl; dl(`cab${k + 1}-${fileName(irName(k))}.wav`, irWav(link.lastIr[k]), 'audio/wav'); }));
+  $('irGrid').querySelectorAll('[data-irdel]').forEach((b) => (b.onclick = async () => { const k = +b.dataset.irdel; if (!irGate()) return; if (await irCommit(NEUTRAL_IR, `Tirar o IR "${irName(k)}" (a posição fica vazia, sem gabinete; a biblioteca não muda)`, k)) { setIrName(k, ''); renderIrGrid(); } }));
+  renderIrLib();
 }
-function irSwap(k) {
-  let next = null;
-  const checks = () => [[!!lastRead, 'Pedaleira lida'], [link.backupComplete, 'Backup completo salvo', '<button id="irBk">Salvar backup agora</button>'], [!$('readOnly').checked, 'Gravação liberada', '<button id="irRo">Liberar gravação</button>']];
-  const draw = () => {
-    const c = checks(), ready = next && c.every(([ok]) => ok);
-    $('irsCmp').innerHTML = curveSvg([{ sector: link.lastIr[k], cls: 'old' }, ...(next ? [{ sector: next, cls: 'new' }] : [])]) + `<p class="muted"><span class="lg old"></span> atual ${next ? '<span class="lg new"></span> novo' : ''}</p>`;
-    $('irsChk').innerHTML = c.map(([ok, l, fix]) => `<div class="chk ${ok ? 'ok' : ''}">${ok ? '✔' : '○'} ${l} ${ok ? '' : fix || ''}</div>`).join('');
-    $('irBk') && ($('irBk').onclick = async () => { $('btnSaveBackup').click(); setTimeout(draw, 600); });
-    $('irRo') && ($('irRo').onclick = () => { $('readOnly').checked = false; $('readOnly').dispatchEvent(new Event('change')); draw(); });
-    $('irsGo').disabled = !ready;
-  };
-  openModal({ title: `Trocar o gabinete ${k + 1} · ${irName(k)}`, actions: [{ label: 'Cancelar' }],
-    body: `<label class="fld">Arquivo WAV do IR <input type="file" id="irsFile" accept=".wav"></label><div id="irsRep" class="muted"></div><div id="irsCmp"></div><div id="irsChk" class="checks"></div>
-      <label class="fld">Nome <input id="irsName" value="${irName(k)}"></label><div class="row"><button class="primary" id="irsGo" disabled>Gravar no gabinete ${k + 1}</button></div>` });
-  $('irsFile').onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    try { const wav = parseWav(new Uint8Array(await f.arrayBuffer())), v = validateIr(wav);
-      $('irsRep').innerHTML = `${f.name}: ${wav.rate} Hz, ${wav.frames} amostras` + (v.errors.length ? `<br><b class="bad">${v.errors.join('; ')}</b>` : '');
-      next = v.ok ? convertIr(wav) : null; if (next && !validateIrSector(next).ok) next = null;
-      if (next && !$('irsName').value.trim().replace(/^Cab \d+$/, '')) $('irsName').value = f.name.replace(/\.wav$/i, '').slice(0, 28);
-    } catch (err) { $('irsRep').innerHTML = `<b class="bad">${err.message}</b>`; next = null; }
-    draw();
-  };
-  $('irsGo').onclick = async () => {
-    const name = $('irsName').value.trim(); closeModal();
-    if (await irCommit(next, 'Gravar o IR novo', k)) { const n = irNames(); n[k] = name.slice(0, 28); localStorage.setItem(IRN_KEY, JSON.stringify(n)); renderIrGrid(); }
-  };
-  draw();
+// Libera a gravacao do IR: precisa da leitura, backup completo e "Somente leitura" desligado (com atalhos).
+function irGate() {
+  if (!lastRead || !link.lastIr) { toast('Leia a pedaleira primeiro (Conexão).', 'bad'); return false; }
+  if (!link.backupComplete) { if (confirm('Para gravar IR é preciso salvar o backup completo primeiro. Salvar agora?')) $('btnSaveBackup').click(); return false; }
+  if ($('readOnly').checked) { if (!confirm('A gravação está bloqueada (Somente leitura). Liberar agora?')) return false; $('readOnly').checked = false; $('readOnly').dispatchEvent(new Event('change')); }
+  return true;
 }
+function irEdit(k) {
+  const lib = irLib(), cur = link.lastIr[k]; let pick = null;
+  openModal({ title: `Gabinete ${k + 1}`, actions: [{ label: 'Descartar' }, { label: 'Salvar alterações', primary: true, onClick: async () => {
+      const name = $('ieName').value.trim();
+      if (pick) { const it = irLib().find((x) => x.id === pick); if (!it || !irGate()) return true; closeModal(); if (await irCommit(unb64(it.sector), `Trocar o gabinete ${k + 1} por "${it.name}"`, k)) { setIrName(k, name || it.name); renderIrGrid(); } return true; }
+      setIrName(k, name); renderIrGrid(); toast('Nome salvo', 'ok'); } }],
+    body: `<label class="fld">Nome <input id="ieName" value="${sameSector(cur, NEUTRAL_IR) ? '' : irName(k)}"></label><p class="muted">Trocar por um IR da biblioteca (opcional):</p>
+      <div class="pick irpick">${lib.map((x) => `<button class="pickitem irpi ${sameSector(unb64(x.sector), cur) ? 'cur' : ''}" data-id="${x.id}"><b>${x.name}</b>${curveSvg([{ sector: unb64(x.sector) }], false)}</button>`).join('') || '<p class="muted">Biblioteca vazia: importe um WAV abaixo.</p>'}</div>` });
+  $('modalBody').querySelectorAll('.irpi').forEach((b) => (b.onclick = () => { pick = pick === b.dataset.id ? null : b.dataset.id; $('modalBody').querySelectorAll('.irpi').forEach((x) => x.classList.toggle('sel', x.dataset.id === pick)); if (pick) $('ieName').value = irLib().find((x) => x.id === pick).name; }));
+}
+// Biblioteca de IRs
+let irPending = null;
+function renderIrLib() {
+  const lib = irLib();
+  $('irLibBar').innerHTML = irPending ? `<span class="muted">${irPending.name}</span>${curveSvg([{ sector: irPending.sector, cls: 'new' }], false)}<button class="primary" id="irImpGo">Importar</button><button id="irImpNo">Descartar</button>` : '';
+  if (irPending) { $('irImpGo').onclick = () => { const l = irLib(); l.push({ id: Math.random().toString(36).slice(2, 10), name: irPending.name, sector: b64(irPending.sector), at: new Date().toISOString() }); saveIrLib(l); toast(`"${irPending.name}" importado`, 'ok'); irPending = null; $('irLibFile').value = ''; renderIrLib(); };
+    $('irImpNo').onclick = () => { irPending = null; $('irLibFile').value = ''; renderIrLib(); }; }
+  $('irLib').innerHTML = lib.length ? lib.map((x) => `<div class="irlibitem"><div class="irhead"><span class="nm">${x.name}</span><button class="ico" data-lren="${x.id}" title="Renomear">${ICO.edit}</button><button class="ico" data-ldl="${x.id}" title="Exportar WAV">${ICO.dl}</button><button class="ico" data-ldel="${x.id}" title="Excluir da biblioteca">${ICO.del}</button></div>${curveSvg([{ sector: unb64(x.sector) }], false)}</div>`).join('') : '<p class="muted">Nenhum IR na biblioteca. Leia a pedaleira (os 8 originais entram aqui) ou importe um WAV.</p>';
+  const it = (id) => irLib().find((x) => x.id === id);
+  $('irLib').querySelectorAll('[data-lren]').forEach((b) => (b.onclick = () => { const l = irLib(), x = l.find((y) => y.id === b.dataset.lren), v = prompt('Nome do IR', x.name); if (!v) return; x.name = v.trim().slice(0, 40); saveIrLib(l); renderIrLib(); }));
+  $('irLib').querySelectorAll('[data-ldl]').forEach((b) => (b.onclick = () => { const x = it(b.dataset.ldl); dl(fileName(x.name) + '.wav', irWav(unb64(x.sector)), 'audio/wav'); }));
+  $('irLib').querySelectorAll('[data-ldel]').forEach((b) => (b.onclick = () => { const x = it(b.dataset.ldel); if (!confirm(`Excluir "${x.name}" da biblioteca? (a pedaleira não muda)`)) return; saveIrLib(irLib().filter((y) => y.id !== x.id)); renderIrLib(); }));
+}
+$('irLibFile').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) { irPending = null; return renderIrLib(); }
+  try { const wav = parseWav(new Uint8Array(await f.arrayBuffer())), v = validateIr(wav); if (!v.ok) throw new Error(v.errors.join('; '));
+    const sector = convertIr(wav); if (!validateIrSector(sector).ok) throw new Error('IR inválido depois da conversão');
+    irPending = { name: f.name.replace(/\.wav$/i, '').slice(0, 40), sector };
+  } catch (err) { irPending = null; e.target.value = ''; toast('WAV inválido: ' + err.message, 'bad'); }
+  renderIrLib();
+};
 renderIrGrid();
 $('irWrite').onclick = () => lastIr && irCommit(lastIr, 'Gravar o IR convertido');
 $('irRestore').onclick = () => { const slot = +$('irSlot').value - 1; if (!link.readIr?.[slot]) return log('block', 'Sem IR original lido para este slot.'); irCommit(link.readIr[slot], 'Restaurar o IR ORIGINAL (da leitura)'); };
@@ -641,8 +697,7 @@ const presetNames = () => { try { return JSON.parse(localStorage.getItem(PN_KEY)
 function renderDash() {
   const presets = lastRead ? decodePresetBank(lastRead.bank) : null;
   const pn = presetNames();
-  $('dPresets').innerHTML = ['A', 'B', 'C'].map((l, i) => `<div class="stompcell"><button class="stomp named" data-i="${i}"><i></i><b>${l}</b><span class="nm">${pn[i] || (presets ? 'amp ' + presets[i].type : 'preset')}</span></button><button class="ren" data-r="${i}" title="Renomear">✎ renomear</button></div>`).join('');
-  $('dPresets').querySelectorAll('.ren').forEach((b) => (b.onclick = () => { const i = +b.dataset.r, v = prompt(`Nome do preset ${'ABC'[i]}`, pn[i] || ''); if (v === null) return; pn[i] = v.trim().slice(0, 24); localStorage.setItem(PN_KEY, JSON.stringify(pn)); renderDash(); }));
+  $('dPresets').innerHTML = ['A', 'B', 'C'].map((l, i) => `<div class="stompcell"><button class="stomp named" data-i="${i}"><i></i><b>${l}</b><span class="nm">${pn[i] || (presets ? 'amp ' + presets[i].type : 'preset')}</span></button></div>`).join('');
   $('dNote').textContent = presets ? '' : 'Leia a pedaleira (Configuração › Conexão) para ver os valores de cada preset.';
   $('dPresets').querySelectorAll('button.stomp').forEach((b) => (b.onclick = async () => {
     const i = +b.dataset.i;

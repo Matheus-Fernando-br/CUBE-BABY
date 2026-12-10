@@ -1,6 +1,6 @@
 // Sincronizacao opcional com a API (MongoDB): biblioteca de efeitos e perfis. Sem configuracao, tudo continua so no localStorage.
 const CFG_KEY = 'cubebaby.api.config';
-export const SYNC_KEYS = ['cubebaby.effects.v1', 'cubebaby.profiles.v2'];
+export const SYNC_KEYS = ['cubebaby.effects.v1', 'cubebaby.profiles.v2', 'cubebaby.irlib.v1', 'cubebaby.irnames.v1'];
 export const DEFAULT_URL = 'https://cubebaby-api.onrender.com';
 export const getCfg = () => { try { const c = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); return c && c.key ? { url: (c.url || DEFAULT_URL).replace(/\/$/, ''), key: c.key } : null; } catch { return null; } };
 export const setCfg = (url, key) => localStorage.setItem(CFG_KEY, JSON.stringify({ url, key }));

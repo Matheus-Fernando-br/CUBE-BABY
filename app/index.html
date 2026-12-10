@@ -120,8 +120,14 @@
 
 <section id="ir" class="view">
   <div class="card">
-    <div class="split"><div><h2>Gabinetes (IR)</h2><p class="muted">Os 8 IRs gravados na pedaleira. A curva mostra o timbre de cada um (graves à esquerda, agudos à direita). Clique em <b>Trocar</b> para gravar um WAV seu num gabinete.</p></div></div>
+    <div class="split"><div><h2>Gabinetes (IR)</h2><p class="muted">Os 8 IRs gravados na pedaleira. A curva mostra o timbre (graves à esquerda, agudos à direita). ✎ edita o nome ou troca o IR por um da biblioteca, ⬇ baixa, 🗑 tira o IR da posição.</p></div></div>
     <div id="irGrid" class="irgrid"></div>
+  </div>
+  <div class="card">
+    <div class="split"><div><h2>Biblioteca de IRs</h2><p class="muted">Seus IRs guardados (sincronizam com o banco). Use o ✎ de um gabinete acima para colocar um deles na pedaleira.</p></div>
+      <label class="file btn"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>Selecionar arquivo WAV<input type="file" id="irLibFile" accept=".wav"></label></div>
+    <div id="irLibBar" class="irlibbar"></div>
+    <div id="irLib" class="irgrid"></div>
   </div>
   <div hidden>
   <div class="card">
@@ -147,15 +153,11 @@
 <!-- Modificado: Pedaleira = criar/editar efeitos e guardar na biblioteca -->
 <section id="play" class="view">
   <div class="card">
-    <div class="split"><div><h2>Efeitos</h2><p class="muted">Crie, edite e exclua seus efeitos. No <b>Editor de slots</b> você escolhe qual efeito vai em cada pisada.</p></div>
-    <div class="row"><button id="fxNew" class="primary"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>Novo efeito</button><button id="fxDup"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Duplicar</button><button id="fxDel" class="danger"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Excluir</button><button id="fxExp"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Exportar</button><label class="file btn"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>Importar<input type="file" id="fxImp" accept=".json"></label></div></div>
+    <div class="split"><div><h2>Efeitos</h2><p class="muted">Clique num efeito para selecionar e use <b>Editar</b> (ou dê dois cliques). No <b>Editor de slots</b> você escolhe qual efeito vai em cada pisada.</p></div>
+    <div class="row"><button id="fxNew" class="primary"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>Novo efeito</button><button id="fxEdit"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Editar</button><button id="fxDup"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Duplicar</button><button id="fxDel" class="danger"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Excluir</button><button id="fxExp"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Exportar</button><label class="file btn"><svg class="bi" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>Importar<input type="file" id="fxImp" accept=".json"></label></div></div>
     <div id="fxList" class="fxlist"></div>
   </div>
-  <div class="card">
-    <h2>Efeito <span id="fxTitle" class="tagline"></span></h2>
-    <div id="fxForm"></div>
-    <div id="fxWarn" class="warn"></div>
-  </div>
+  <div hidden><span id="fxTitle"></span><div id="fxForm"></div><div id="fxWarn"></div></div>
   <div hidden><!-- ferramentas antigas (simulador, medidor, tabela) mantidas ocultas -->
   <div class="card">
     <h2>Simulador de footswitch</h2>
