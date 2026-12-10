@@ -89,6 +89,7 @@ $('modeSeg').querySelectorAll('button').forEach((b) => (b.onclick = () => setMod
 const ORIG_KEY = 'cubebaby.originalBank.v1';
 const getOriginal = () => { try { const o = JSON.parse(localStorage.getItem(ORIG_KEY)); return o && o.bank?.length === 48 ? { bank: Uint8Array.from(o.bank), at: o.at } : null; } catch { return null; } };
 const saveOriginal = (bank) => localStorage.setItem(ORIG_KEY, JSON.stringify({ bank: Array.from(bank), at: new Date().toISOString() }));
+const fsTrace = (window.__fsTrace = []); let lastSig = '---';
 let modActive = false, origPreset = 0, loopOn = false, suppress = false, applyQ = null, applying = false;
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 const slotName = (n) => store.get(profileId)?.slots[n - 1]?.name || 'efeito ' + n;
@@ -104,18 +105,23 @@ function renderPageBar() {
 }
 function setPage(page) { fsm.page = page; renderPageBar(); renderDash(); }
 // Efeito n nos tres presets (RAM) e confere o que a pedaleira aplicou; se nao recarregou, pula para outro preset identico.
+// LED da pedaleira = pedal do efeito (efeito do A acende o A, do B acende o B).
+const homeIdx = () => (fsm.activeSlot ? 'ABC'.indexOf(gestureOfSlot(fsm.activeSlot).key) : 0);
+let ownUntil = 0, lastPresetSeen = null, lastPresetChange = 0;
+async function pokePreset(p) { ownUntil = performance.now() + 250; await link.pokeLive('preset', p); lastPresetSeen = p; ownUntil = performance.now() + 150; }
+// Efeito n nos tres presets (RAM); seleciona o preset do pedal do efeito e confere o que a pedaleira aplicou.
 async function applyEffect(n) {
   const o = getOriginal(); if (!o) throw new Error('leia a pedaleira antes (o banco original é guardado na leitura)');
-  const bank = buildBankForSlot(store.get(profileId), n, o.bank);
+  const bank = buildBankForSlot(store.get(profileId), n, o.bank), target = 'ABC'.indexOf(gestureOfSlot(n).key);
   await link.pokeRamBank(bank); modActive = true;
   let st = await link.readLive(true);
   if (!(st.mode & 0x80)) {
     if (st.mode !== 1) { await link.pokeLive('mode', 1); st = { ...st, mode: 1 }; }
     const same = (ap) => ap.every((v, i) => v === bank[i]);
-    if (st.preset > 2 || !same(await link.readApplied())) {
-      const next = st.preset === 0 ? 1 : 0; await link.pokeLive('preset', next); st = { ...st, preset: next };
-      if (!same(await link.readApplied())) throw new Error('a pedaleira não aplicou o efeito');
-    }
+    const hop = async () => { await pokePreset(target === 2 ? 0 : 2); await pokePreset(target); }; // passa por outro preset identico para recarregar
+    if (st.preset !== target) await pokePreset(target);
+    if (!same(await link.readApplied())) { await hop(); if (!same(await link.readApplied())) throw new Error('a pedaleira não aplicou o efeito'); }
+    st = { ...st, preset: target };
   }
   live = st; fsm.activeSlot = n; selSlot = n; fsm.page = pageOfSlot(n);
   markLive(); renderDash(); renderSlots(); renderEditor(); renderPageBar(); renderPedalState();
@@ -128,33 +134,56 @@ async function runApply() {
   applying = false;
 }
 // Loop sempre ligado com a pedaleira conectada: le os footswitches e o estado (preset/modo/afinador).
+// Loop sempre ligado com a pedaleira conectada. Le os footswitches E o preset: um toque rapido pode cair entre duas leituras
+// dos pedais, mas a troca de preset que o firmware faz em cada toque fica registrada; ela confirma (ou repoe) o toque perdido.
 async function pedalLoop() {
-  if (loopOn) return; loopOn = true; let n = 0, fails = 0;
+  if (loopOn) return; loopOn = true; let fails = 0;
   fsm.t.doubleMs = Math.max(+$('tDbl').value || 0, 450); fsm.t.comboWindowMs = 250; // leitura pelo USB tem atraso: janelas maiores
+  const pend = { A: [], B: [], C: [] }; // toques vistos pelos pedais ainda nao confirmados pelo preset
   log('info', 'Pedais: o site está lendo os footswitches.');
   while (link.input && link.output && link.signatureSeen) {
-    if (busy) { await sleepMs(60); continue; }
+    if (busy) { await sleepMs(60); lastPresetSeen = null; continue; }
     try {
-      const fs = await link.readFs(); const now = performance.now();
-      if (n++ % 2 === 0) await followLive(await link.readLive(true));
+      const fs = await link.readFs(); const st = await link.readLive(true); const now = performance.now();
+      const sig = (fs.A ? 'A' : '-') + (fs.B ? 'B' : '-') + (fs.C ? 'C' : '-') + ' p' + st.preset + ' m' + st.mode; if (sig !== lastSig) { lastSig = sig; fsTrace.push([Math.round(now), sig]); if (fsTrace.length > 600) fsTrace.shift(); }
+      const tun = (st.mode & 0x80) !== 0;
       if (suppress) { if (!fs.A && !fs.B && !fs.C) suppress = false; }
-      else if (!(live && live.mode & 0x80)) for (const k of ['A', 'B', 'C']) { if (fs[k] && !fsm.sw[k].down) fsm.press(k, now); else if (!fs[k] && fsm.sw[k].down) fsm.release(k, now); }
+      else if (!tun && !(live && live.mode & 0x80)) {
+        for (const k of ['A', 'B', 'C']) {
+          if (fs[k] && !fsm.sw[k].down) { fsm.press(k, now); pend[k].push(now); }
+          else if (!fs[k] && fsm.sw[k].down) fsm.release(k, now);
+          if (!fsm.sw[k].down) pend[k] = pend[k].filter((t) => now - t < 500);
+        }
+        const p0 = lastPresetSeen, p1 = st.preset;
+        if (p0 !== null && p1 !== p0 && now > ownUntil && st.mode === 1 && fsm.mode === MODES.MODIFICADO) {
+          lastPresetChange = now;
+          const key = p1 <= 2 ? 'ABC'[p1] : p0 <= 2 ? 'ABC'[p0] : null;
+          if (key) { if (pend[key].length) pend[key].shift(); else if (!fsm.sw[key].down) { fsm.press(key, now - 60); fsm.release(key, now - 30); fsTrace.push([Math.round(now), 'toque recuperado ' + key]); } }
+        }
+      }
+      lastPresetSeen = st.preset;
+      await followLive(st, now);
       fails = 0;
     } catch (e) { if (++fails === 6) log('block', 'Leitura dos pedais falhando: ' + e.message); await sleepMs(fails > 6 ? 800 : 80); }
-    await sleepMs(8);
+    await sleepMs(2);
   }
   loopOn = false; log('info', 'Pedais: leitura parada (pedaleira desconectada).');
 }
-async function followLive(st) {
+async function followLive(st, now = performance.now()) {
   const was = live; live = st; markLive();
   const tun = (st.mode & 0x80) !== 0, wasTun = !!was && (was.mode & 0x80) !== 0;
   if (tun !== wasTun) { suppress = true; fsm.swallow(); }
   if (tun && !wasTun && !fsm.tunerActive) openTuner(true);
   if (!tun && wasTun && fsm.tunerActive) { tunerFromPedal = true; closeModal(); }
-  if (tun || fsm.mode !== MODES.MODIFICADO || !modActive || applying || busy) return;
-  // No Modificado a pedaleira fica sempre em PRESET com um preset escolhido (A+B nativo liga o LIVE; tocar no preset ativo o desliga).
-  if (st.mode !== 1) { await link.pokeLive('mode', 1); live = { ...st, mode: 1 }; }
-  else if (st.preset > 2) { await link.pokeLive('preset', 0); live = { ...st, preset: 0 }; }
+  if (tun || fsm.mode !== MODES.MODIFICADO || !modActive || applying || busy || applyQ != null) return;
+  // No Modificado a pedaleira fica em PRESET com o LED no pedal do efeito (A+B nativo liga o LIVE; o C e o toque no ativo mudam o preset).
+  if (st.mode !== 1) { await link.pokeLive('mode', 1); live = { ...st, mode: 1 }; return; }
+  const home = homeIdx(), idle = ['A', 'B', 'C'].every((k) => !fsm.sw[k].down && !fsm.sw[k].taps);
+  if (st.preset > 2) { // sem preset = sem som: volta ja. Com um toque pendente, usa um preset identico de outro pedal para nao estragar o duplo.
+    const pk = ['A', 'B'].find((k) => fsm.sw[k].down || fsm.sw[k].taps), p = idle || !pk ? home : pk === 'A' ? 1 : 0;
+    await pokePreset(p); live = { ...st, preset: p };
+  }
+  else if (st.preset !== home && idle && now - lastPresetChange > 250) { await pokePreset(home); live = { ...st, preset: home }; } // ex.: C piscou; volta ao pedal do efeito
 }
 async function applyModeToPedal() {
   renderMode();
