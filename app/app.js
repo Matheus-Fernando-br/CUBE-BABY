@@ -162,12 +162,15 @@ async function setEngine(on) {
   if (on === engineOn) return;
   if (on) {
     if (!pedalReady()) return; if (!getOriginal()) return toast('Leia a pedaleira antes (Configuração › Conexão).', 'bad');
+    // espera terminar a carga de pagina/escrita em andamento (antes o clique se perdia)
+    $('engToggle').disabled = true; for (let t = 0; t < 200 && (writing || busy || !$('modal').classList.contains('hidden')); t++) await sleepMs(50); $('engToggle').disabled = false;
+    fsm.t.doubleMs = 450; // leitura pelo USB tem ~90 ms de atraso: janela maior para o duplo toque
     fsm.mode = MODES.MODIFICADO; renderMode();
     try { await withProgress('Ativando o modo Modificado', 5, async (say) => { busy++; try { say('modo PRESET'); await link.setLive('mode', 1); const o = getOriginal(); say('carregando a página 1 (só RAM)'); await ramBank(buildBankForPage(store.get(profileId), 1, o.bank), 1); } finally { busy--; } }, 'Modificado ativo: use os pedais'); }
     catch (e) { log('block', 'Não foi possível ativar: ' + e.message); return; }
     engineOn = true; engineLoop();
   } else {
-    engineOn = false; await sleepMs(150);
+    engineOn = false; await sleepMs(150); fsm.t.doubleMs = +$('tDbl').value || 280;
     if (getOriginal() && pedalReady()) await restoreOriginal();
   }
   $('engToggle').textContent = 'Controle pelos pedais: ' + (engineOn ? 'LIGADO' : 'desligado'); $('engToggle').classList.toggle('on', engineOn);
