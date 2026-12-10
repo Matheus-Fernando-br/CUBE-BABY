@@ -60,7 +60,7 @@ export function newSlot(i = 1) {
 
 export function validateSlot(s) {
   const issues = [];
-  for (const [k, , lo, hi] of SLOT_FIELDS) if (!Number.isInteger(s[k]) || s[k] < lo || s[k] > hi) issues.push(`${k} fora de ${lo}..${hi}`);
+  for (const [k, , lo, hi] of SLOT_FIELDS) if (!(k === 'irSlot' && s[k] == null) && !Number.isInteger(s[k]) || s[k] < lo || s[k] > hi) issues.push(`${k} fora de ${lo}..${hi}`);
   if (s.volume !== null && s.volume !== undefined && (!Number.isInteger(s.volume) || s.volume < 0 || s.volume > 127)) issues.push('volume fora de 0..127');
   if (s.reservedEffect && !effectStatus(s.reservedEffect).native) issues.push(`aviso: "${s.reservedEffect}" não disponível nativamente`);
   if (s.irSlot > 0) issues.push('aviso: IR ativo — em amplificador de guitarra real use IR em 0 (dupla simulação de gabinete)');
@@ -87,9 +87,25 @@ const EXAMPLE_9 = [
   { name: 'Texturas psicodélicas', category: 'ambiente', type: 2, gain: 3, tone: 7, mod: 14, delayTime: 20, delayFb: 80, delayMix: 65, reverb: 11 },
 ];
 
-// 8 slots: A/B/C do toque, A/B/C do duplo toque, A (oitavador) e B (wah) do toque longo; o C longo e o tap tempo (nao e slot).
-export const EXAMPLE_PRESETS = [2, 3, 4, 5, 6, 7, 0, 1].map((i) => EXAMPLE_9[i]);
-export const SLOT_COUNT = 8;
+// 12 efeitos em 2 paginas. Pagina 1 = limpos/tranquilos; pagina 2 = drive. Em cada pagina: A toque/duplo/longo, B toque/duplo/longo.
+// irSlot null = mantem o gabinete (IR) do seu preset original. delayTime: 0..31 = 50..340 ms.
+// Os nomes dos preamps (TYPE) nao tem a ordem confirmada: ajuste o TYPE ouvindo se um timbre nao bater com o nome.
+const CL = '#5aa9ff', DR = '#ff8a4c', WAH = '#ffd54f';
+export const EXAMPLE_PRESETS = [
+  { name: 'Jazz limpo', category: 'clean', color: CL, type: 5, gain: 1, tone: 6, mod: 8, reverb: 5, irSlot: null, description: 'Limpo e escuro, pouco ganho, reverb leve.' },
+  { name: 'Pad ambiente', category: 'ambiente', color: CL, type: 1, gain: 1, tone: 8, mod: 4, delayTime: 26, delayFb: 80, delayMix: 62, reverb: 14, irSlot: null, description: 'Chorus, delay longo com bastante repetição e reverb grande. Toque notas longas.' },
+  { name: 'Wah aberto (aprox.)', category: 'aproximação', color: WAH, reservedEffect: 'wah', fidelity: 20, type: 2, gain: 3, tone: 14, mod: 8, reverb: 3, irSlot: null, description: 'A pedaleira não tem wah: TONE alto imita o wah parado aberto (sem varredura).' },
+  { name: 'Blues clean', category: 'clean', color: CL, type: 0, gain: 3, tone: 9, mod: 8, delayTime: 8, delayFb: 15, delayMix: 28, reverb: 5, irSlot: null, description: 'Limpo no limite de sujar, com slapback curto.' },
+  { name: 'Chorus cristalino', category: 'clean', color: CL, type: 1, gain: 2, tone: 10, mod: 3, reverb: 6, irSlot: null, description: 'Limpo brilhante com chorus.' },
+  { name: 'Delay clean', category: 'ambiente', color: CL, type: 4, gain: 2, tone: 9, mod: 8, delayTime: 22, delayFb: 55, delayMix: 50, reverb: 6, irSlot: null, description: 'Limpo com delay marcado (ajuste o tempo no tap do C).' },
+  { name: 'Overdrive', category: 'drive', color: DR, type: 0, gain: 5, tone: 9, mod: 8, reverb: 3, irSlot: null, description: 'Drive médio para base.' },
+  { name: 'Lead com delay', category: 'drive', color: DR, type: 7, gain: 6, tone: 10, mod: 8, delayTime: 24, delayFb: 45, delayMix: 40, reverb: 5, irSlot: null, description: 'Drive para solo com delay e reverb.' },
+  { name: 'Wah drive (aprox.)', category: 'aproximação', color: WAH, reservedEffect: 'wah', fidelity: 20, type: 6, gain: 5, tone: 14, mod: 8, reverb: 3, irSlot: null, description: 'Drive com TONE alto, imitando o wah aberto (sem varredura).' },
+  { name: 'Distorção', category: 'drive', color: DR, type: 3, gain: 7, tone: 9, mod: 8, reverb: 2, irSlot: null, description: 'Alto ganho para riffs.' },
+  { name: 'Fuzz (aprox.)', category: 'aproximação', color: DR, reservedEffect: 'fuzz', fidelity: 55, type: 3, gain: 7, tone: 6, mod: 8, reverb: 1, irSlot: null, description: 'Ganho máximo e tom fechado. Não é um fuzz de verdade.' },
+  { name: 'Oitavador (aprox.)', category: 'aproximação', color: DR, reservedEffect: 'octaver', fidelity: 5, type: 6, gain: 6, tone: 4, mod: 1, reverb: 2, irSlot: null, description: 'A pedaleira não tem oitavador: drive grave e chorus fundo dão só um corpo mais gordo. Para oitava real, use um pedal oitavador antes do IN.' },
+];
+export const SLOT_COUNT = 12;
 
 // Nomes dos 9 preamps (fonte: listagem de varejo). A ORDEM em relacao ao indice 0..8 NAO esta confirmada: ajuste ouvindo.
 export const PREAMP_NAMES = ['US Gold 50 B', 'UK Gold Clean', 'Cali MK3 Clean', 'Power-Zone Dist', 'Power-Zone Clean', 'US Gold 100 Clean', 'Cali JP A', 'Cali JP B', 'Gas Station Clean'];
@@ -106,7 +122,7 @@ export const APPROX_SLOTS = [
   { name: 'Boost limpo', category: 'nativo', fidelity: null, type: 1, gain: 6, tone: 9, mod: 8, reverb: 2, volume: 110, color: '#7aa2ff', description: 'Nativo: preamp limpo com ganho e volume altos para solos.' },
   { name: 'Pad ambiente', category: 'nativo', fidelity: null, type: 1, gain: 2, tone: 8, mod: 11, delayTime: 18, delayFb: 70, delayMix: 60, reverb: 13, color: '#4aa3ff', description: 'Nativo: limpo com phaser, delay longo e muito reverb.' },
 ];
-export const APPROX_8 = [0, 2, 4, 7, 8, 5, 6, 1].map((i) => APPROX_SLOTS[i]);
+export const APPROX_12 = [...APPROX_SLOTS, ...EXAMPLE_9.slice(2, 5)];
 // Biblioteca inicial de efeitos (todos os disponiveis para escolher em cada slot)
-export const EFFECT_SEED = [...EXAMPLE_9, ...APPROX_SLOTS];
+export const EFFECT_SEED = [...EXAMPLE_PRESETS, ...APPROX_SLOTS];
 export function newEffect(patch = {}) { const { slot, ...rest } = newSlot(1); return { ...rest, name: 'Novo efeito', ...patch }; }

@@ -1,15 +1,18 @@
 // Maquina de estados dos footswitches (A, B, C). Pura e deterministica: o tempo e injetado.
-// Gestos: single | double | long por footswitch, e combinacoes A+B / B+C (curto | long).
+// MODIFICADO: 2 paginas x 6 efeitos. A e B: toque | duplo | longo. C: so marca o tap tempo do delay (nao e efeito).
+// Combinacoes: A+B curto = pagina 1, B+C curto = pagina 2, B+C longo = afinador, A+B longo = ORIGINAL <-> MODIFICADO.
 // Nota: o toque simples so e confirmado apos a janela de duplo toque (latencia = doubleMs).
 
-export const DEFAULT_TIMING = { debounceMs: 25, doubleMs: 280, longMs: 700, comboWindowMs: 90 };
+export const DEFAULT_TIMING = { debounceMs: 25, doubleMs: 280, longMs: 700, comboWindowMs: 200 };
 
 export const SWITCHES = ['A', 'B', 'C'];
-export const GESTURE_SLOT = {
-  single: { A: 1, B: 2, C: 3 },
-  double: { A: 4, B: 5, C: 6 },
-  long: { A: 7, B: 8 }, // C longo = liga/desliga o modo tap tempo (nao e slot)
-};
+export const GESTURES = ['single', 'double', 'long'];
+export const GESTURE_LABEL = { single: 'Toque', double: 'Duplo', long: 'Longo' };
+export const PAGE_COUNT = 2;
+export const SLOTS_PER_PAGE = 6;
+// Slot (1..12) de cada gesto: pagina 1 = 1..6, pagina 2 = 7..12; A = toque/duplo/longo, depois B.
+export const slotFor = (page, key, gesture) => (key === 'C' ? null : (page - 1) * SLOTS_PER_PAGE + (key === 'A' ? 0 : 3) + GESTURES.indexOf(gesture) + 1);
+export function gestureOfSlot(n) { const i = (n - 1) % SLOTS_PER_PAGE; return { page: Math.ceil(n / SLOTS_PER_PAGE), key: i < 3 ? 'A' : 'B', gesture: GESTURES[i % 3] }; }
 
 export const MODES = { ORIGINAL: 'ORIGINAL', MODIFICADO: 'MODIFICADO' };
 
@@ -18,44 +21,35 @@ export class FootswitchFSM {
     this.t = { ...DEFAULT_TIMING, ...timing };
     this.onEvent = onEvent;
     this.mode = MODES.ORIGINAL;
+    this.page = 1;
     this.tunerActive = false;
-    this.tapMode = false; // modo tap tempo (C longo): os toques em C so marcam o tempo do delay
     this.activeSlot = null;
     this.sw = Object.fromEntries(SWITCHES.map((k) => [k, this._blank()]));
-    this.combo = null; // {keys:[a,b], start, fired}
+    this.combo = null;
   }
-  _blank() {
-    return { down: false, downAt: 0, lastEdge: -1e9, taps: 0, lastRelease: 0, longFired: false, inCombo: false };
-  }
-  _emit(ev) {
-    this.onEvent(ev);
-    return ev;
-  }
+  _blank() { return { down: false, downAt: 0, lastEdge: -1e9, taps: 0, lastRelease: 0, longFired: false, inCombo: false }; }
+  _emit(ev) { this.onEvent(ev); return ev; }
+  // Descarta gestos pendentes e ignora a soltura dos pedais ainda pressionados (ex.: ao entrar/sair do afinador).
+  swallow() { for (const k of SWITCHES) { const s = this.sw[k]; s.taps = 0; if (s.down) s.longFired = true; } }
 
   press(key, now) {
     const s = this.sw[key];
     if (s.down || now - s.lastEdge < this.t.debounceMs) return;
-    s.lastEdge = now;
-    s.down = true;
-    s.downAt = now;
-    s.longFired = false;
+    s.lastEdge = now; s.down = true; s.downAt = now; s.longFired = false;
     const other = SWITCHES.find((k) => k !== key && this.sw[k].down && !this.sw[k].longFired && now - this.sw[k].downAt <= this.t.comboWindowMs);
     if (other && !this.combo) {
-      const keys = [other, key].sort();
-      const name = keys.join('+');
+      const keys = [other, key].sort(), name = keys.join('+');
       if (name === 'A+B' || name === 'B+C') {
         for (const k of keys) { this.sw[k].inCombo = true; this.sw[k].taps = 0; }
         this.combo = { keys, start: Math.max(this.sw[other].downAt, now), fired: false, name };
       }
     }
-    if (this.tapMode && this.mode === MODES.MODIFICADO && key === 'C' && !this.combo) { s.tapHeld = true; s.taps = 0; this._emit({ type: 'tap', at: now }); }
   }
 
   release(key, now) {
     const s = this.sw[key];
     if (!s.down || now - s.lastEdge < this.t.debounceMs) return;
-    s.lastEdge = now;
-    s.down = false;
+    s.lastEdge = now; s.down = false;
     if (this.combo && this.combo.keys.includes(key)) {
       const c = this.combo;
       if (!c.fired) { c.fired = true; this._emit({ type: 'combo', name: c.name, kind: 'short', at: now }); this._applyCombo(c.name, 'short'); }
@@ -64,11 +58,11 @@ export class FootswitchFSM {
       if (!this.sw[otherKey].down) { this.sw[otherKey].inCombo = false; this.combo = null; }
       return;
     }
-    if (s.tapHeld) { s.tapHeld = false; s.longFired = false; s.taps = 0; return; }
     if (s.inCombo) { s.inCombo = false; return; }
     if (s.longFired) { s.longFired = false; return; }
-    s.taps += 1;
-    s.lastRelease = now;
+    // C no MODIFICADO: cada toque so marca o tempo (no instante em que o pedal desceu)
+    if (key === 'C' && this.mode === MODES.MODIFICADO) { if (!this.tunerActive) this._emit({ type: 'tap', at: s.downAt }); return; }
+    s.taps += 1; s.lastRelease = now;
   }
 
   tick(now) {
@@ -80,29 +74,26 @@ export class FootswitchFSM {
     for (const key of SWITCHES) {
       const s = this.sw[key];
       if (s.inCombo) continue;
+      if (key === 'C' && this.mode === MODES.MODIFICADO) continue; // C nao tem gestos de efeito
       if (s.down && !s.longFired && now - s.downAt >= this.t.longMs) {
-        s.longFired = true;
-        s.taps = 0;
-        this._gesture(key, 'long', now);
+        s.longFired = true; s.taps = 0; this._gesture(key, 'long', now);
       } else if (!s.down && s.taps > 0 && now - s.lastRelease >= this.t.doubleMs) {
-        const g = s.taps >= 2 ? 'double' : 'single';
-        s.taps = 0;
-        this._gesture(key, g, now);
+        const g = s.taps >= 2 ? 'double' : 'single'; s.taps = 0; this._gesture(key, g, now);
       }
     }
   }
 
   _applyCombo(name, kind) {
-    // A+B longo: alterna ORIGINAL <-> MODIFICADO (nao liga/desliga Bluetooth).
     if (name === 'A+B' && kind === 'long') {
       this.mode = this.mode === MODES.ORIGINAL ? MODES.MODIFICADO : MODES.ORIGINAL;
-      this.activeSlot = null; this.tapMode = false;
+      this.activeSlot = null; this.page = 1;
       this._emit({ type: 'mode', mode: this.mode });
-    }
-    // B+C longo: afinador nos dois modos (saida silenciada enquanto ativo).
-    if (name === 'B+C' && kind === 'long') {
+    } else if (name === 'B+C' && kind === 'long') {
       this.tunerActive = !this.tunerActive;
       this._emit({ type: 'tuner', active: this.tunerActive, mute: true });
+    } else if (kind === 'short' && this.mode === MODES.MODIFICADO) {
+      this.page = name === 'A+B' ? 1 : 2;
+      this._emit({ type: 'page', page: this.page });
     }
   }
 
@@ -112,17 +103,13 @@ export class FootswitchFSM {
       return;
     }
     if (this.mode === MODES.ORIGINAL) {
-      // ORIGINAL: so toque simples/longo originais (A/B/C = preset; longo = salvar). Duplo toque nao existe.
       if (gesture === 'double') { this._emit({ type: 'ignored', key, gesture, reason: 'duplo toque nao existe no modo ORIGINAL' }); return; }
       this._emit({ type: gesture === 'long' ? 'original-save' : 'original-preset', key, at: now });
       return;
     }
-    // Com o tap tempo ligado, A ou B so desligam o tap (o efeito atual continua; nao troca de slot).
-    if (this.tapMode && key !== 'C') { this.tapMode = false; this._emit({ type: 'tap-mode', active: false, at: now, exit: key }); return; }
-    if (gesture === 'long' && key === 'C') { this.tapMode = !this.tapMode; this._emit({ type: 'tap-mode', active: this.tapMode, at: now }); return; }
-    const slot = GESTURE_SLOT[gesture][key];
+    const slot = slotFor(this.page, key, gesture);
     if (!slot) return;
     this.activeSlot = slot;
-    this._emit({ type: 'slot', slot, key, gesture, at: now });
+    this._emit({ type: 'slot', slot, key, gesture, page: this.page, at: now });
   }
 }

@@ -50,12 +50,13 @@
 
   <div class="card" data-only="MODIFICADO">
     <div class="stomprow"><button class="stomp tuner" id="dTunerM"><i></i><b>Afinador</b></button></div>
-    <div class="row center"><button class="pill-btn" id="engToggle"><i></i>Controle pelos pedais: desligado</button></div><p class="muted center">Ligado: o site lê seus footswitches (toque = slots 1–3, duplo = 4–6, longo A/B = 7/8, C longo = tap tempo) e troca o som na pedaleira sem gravar na flash. Desligado ou ao reiniciar a pedaleira: volta o original.</p>
+    <p class="muted center">Com a pedaleira conectada e lida, o site lê seus pedais o tempo todo e troca o som (só na RAM, nunca na flash). Deixe esta aba aberta e em primeiro plano. Ao desligar a pedaleira, volta o original.</p>
+    <div id="dPageTabs" class="pagetabs"></div>
     <div id="dSlots" class="qgrid3"></div>
   </div>
 
   <div class="card" data-only="MODIFICADO">
-    <div class="split"><div><h2>Tap tempo do delay</h2><p class="muted">No pedal, o C longo liga o tap tempo e os toques em C marcam o tempo (os slots continuam como estão). Aqui o botão TAP e o simulador fazem o mesmo.</p></div>
+    <div class="split"><div><h2>Tap tempo do delay</h2><p class="muted">No pedal, cada toque em C marca o tempo (pelo menos 2). Cerca de 1 s depois do último toque, o delay do efeito atual muda e fica salvo nele. O efeito não troca.</p></div>
     <button class="stomp tap" id="tapBtn"><i></i><b>TAP</b></button></div>
     <div id="tapOut" class="tapout muted">Toque no TAP pelo menos 2 vezes.</div>
     <div class="row"><button disabled id="tapApply" title="Disponível quando o ajuste ao vivo for validado em hardware">Aplicar ao delay (em breve)</button></div>
@@ -187,13 +188,12 @@
     </div>
     <div id="pageBar" class="pages"></div>
     <div id="slots" class="slots"></div>
-    <p class="muted">Toque = A/B/C (slots 1–3) · Duplo toque = A/B/C (4–6) · Toque longo: A = slot 7 (oitavador), B = slot 8 (wah), C = tap tempo. A pedaleira guarda 3 presets: carregar uma página grava os slots dela em A/B/C.</p>
+    <p class="muted">Página 1 = efeitos 1–6 (limpos), página 2 = 7–12 (drive). Em cada página: A toque/duplo/longo, B toque/duplo/longo. C é só o tap do delay. Troca de página no pedal: A+B curto = página 1, B+C curto = página 2.</p>
   </div>
   <div class="card">
     <h2>Slot <span id="edTitle"></span></h2>
     <div id="edForm"></div>
-    <div class="row"><button id="btnSaveSlots">Salvar</button><button id="btnLoadPage" class="primary" disabled>Carregar página na pedaleira</button>
-      <label class="switch" title="Grava na flash a cada troca de página. Use com moderação."><input type="checkbox" id="autoApply"><span class="track"></span><span class="lbl">Aplicar ao trocar de página</span></label></div>
+    <div class="row"><button id="btnSaveSlots">Salvar</button></div>
     <div id="pedalState" class="muted"></div>
     <div id="edWarn" class="warn"></div>
   </div>

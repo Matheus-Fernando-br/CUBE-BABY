@@ -1,12 +1,12 @@
 import { MidiLink } from './midi.js';
-import { FootswitchFSM, MODES, GESTURE_SLOT } from './fsm.js';
+import { FootswitchFSM, MODES, slotFor, gestureOfSlot, GESTURE_LABEL, GESTURES } from './fsm.js';
 import { pullAll, getCfg, setCfg, status as syncStatus, DEFAULT_URL } from './sync.js';
 import { ProfileStore, EffectLibrary, slotFromEffect } from './store.js';
 import { TapTempo, delayStepFromMs, msFromDelayStep } from './tap.js';
 import { LevelMeter, fmtDb } from './meter.js';
 import { PitchListener } from './tuner.js';
 import { validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
-import { buildBankForPage, pageOfSlot, PAGES } from './modified.js';
+import { buildBankForSlot, pageOfSlot, PAGES } from './modified.js';
 import { parseWav, validateIr, convertIr } from './ir.js';
 import { buildBackup, verifyBackup, bankFromBackup } from './backup.js';
 import { decodePresetBank, encodePresetBank, validateBank, PRESET_FIELDS, PRESET_LIMITS, PRESET_ORDER } from './protocol.js';
@@ -47,11 +47,11 @@ let profileId = store.profiles[0].id, selSlot = 1, lastIr = null;
 // ---------- FSM ----------
 const fsm = new FootswitchFSM({}, (ev) => {
   log('info', 'FSM ' + JSON.stringify(ev));
-  if (ev.type === 'mode') { renderMode(); syncPedalToMode(); }
-  if (ev.type === 'tuner') (ev.active ? openTuner() : closeModal());
-  if (ev.type === 'tap') tapTick();
-  if (ev.type === 'tap-mode') { if (ev.active) tapper.reset(); toast(ev.active ? 'Tap tempo LIGADO: toque em C no ritmo; A ou B sai' : 'Tap tempo desligado (efeito continua)', 'ok'); renderDash(); }
-  if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); renderPageBar(); if (fsm.mode === MODES.MODIFICADO) { if (engineOn) engineSlot(ev); else pageSelected(pageOfSlot(ev.slot)); } }
+  if (ev.type === 'mode') applyModeToPedal();
+  if (ev.type === 'tuner') { if (loopOn) fsm.tunerActive = !!live && (live.mode & 0x80) !== 0; else (ev.active ? openTuner() : closeModal()); } // com a pedaleira, ela mesma liga o afinador
+  if (ev.type === 'page') { setPage(ev.page); toast('Página ' + ev.page + (ev.page === 1 ? ' (limpos)' : ' (drive)'), 'ok'); }
+  if (ev.type === 'tap') tapTick(ev.at);
+  if (ev.type === 'slot') { selSlot = ev.slot; renderSlots(); renderEditor(); if (link.input && link.output && lastRead) queueApply(ev.slot); else { renderDash(); renderPageBar(); } }
 });
 setInterval(() => fsm.tick(performance.now()), 10);
 const applyTiming = () => { fsm.t.debounceMs = +$('tDeb').value; fsm.t.doubleMs = +$('tDbl').value; fsm.t.longMs = +$('tLong').value; };
@@ -75,9 +75,9 @@ async function playModeChange(toMod) {
 }
 function renderMode() {
   const m = fsm.mode === MODES.MODIFICADO;
-  $('mbTitle').textContent = m ? 'Modo MODIFICADO — 8 slots em 3 páginas' : 'Modo ORIGINAL — os 3 presets de fábrica A/B/C';
-  $('mbText').textContent = m ? 'Toque = slots 1–3 · duplo toque = 4–6 · toque longo: A oitavador, B wah, C tap tempo. Cada página grava seus slots nos presets A/B/C; seus presets originais ficam guardados.' : 'Aqui você mexe direto nos 3 presets reais da pedaleira, como no software oficial. Nada de slots neste modo.';
-  $('mbSteps').innerHTML = (m ? ['Configuração › Conexão: detectar, ler, salvar backup', 'Configuração › Pedaleira: crie e edite efeitos', 'Configuração › Editor de slots: escolha o efeito de cada slot e carregue na pedaleira'] : ['Configuração › Conexão: detectar, ler, salvar backup', 'Desligue "Somente leitura"', 'Configuração › Pedaleira: edite A/B/C · IR: gabinetes']).map((x) => `<li>${x}</li>`).join('');
+  $('mbTitle').textContent = m ? 'Modo MODIFICADO — 12 efeitos em 2 páginas' : 'Modo ORIGINAL — os 3 presets de fábrica A/B/C';
+  $('mbText').textContent = m ? 'A e B: toque, duplo e longo = 6 efeitos por página · C: só tap do delay · A+B curto = página 1 (limpos) · B+C curto = página 2 (drive) · B+C longo = afinador · A+B longo = volta ao Original. Nada é gravado na flash.' : 'Aqui você mexe direto nos 3 presets reais da pedaleira, como no software oficial. Nada de slots neste modo.';
+  $('mbSteps').innerHTML = (m ? ['Configuração › Conexão: detectar, ler, salvar backup', 'Configuração › Pedaleira: crie e edite efeitos', 'Configuração › Editor de slots: escolha o efeito de cada gesto'] : ['Configuração › Conexão: detectar, ler, salvar backup', 'Desligue "Somente leitura"', 'Configuração › Pedaleira: edite A/B/C · IR: gabinetes']).map((x) => `<li>${x}</li>`).join('');
   const act = document.querySelector('#tabs button.on'); if (act?.dataset.only && act.dataset.only !== fsm.mode) goTab('conn');
   if (fsm.mode !== lastShownMode) { lastShownMode = fsm.mode; playModeChange(m); }
   document.body.dataset.mode = fsm.mode;
@@ -85,104 +85,101 @@ function renderMode() {
 }
 $('modeSeg').querySelectorAll('button').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
 
-// ---------- Modo MODIFICADO na pedaleira (nível A: grava 3 slots em A/B/C) ----------
+// ---------- Modo MODIFICADO na pedaleira: o site le os pedais e manda o efeito (so RAM, nunca a flash) ----------
 const ORIG_KEY = 'cubebaby.originalBank.v1';
 const getOriginal = () => { try { const o = JSON.parse(localStorage.getItem(ORIG_KEY)); return o && o.bank?.length === 48 ? { bank: Uint8Array.from(o.bank), at: o.at } : null; } catch { return null; } };
 const saveOriginal = (bank) => localStorage.setItem(ORIG_KEY, JSON.stringify({ bank: Array.from(bank), at: new Date().toISOString() }));
-let loadedPage = null, writing = false, pendingPage = null;
+let modActive = false, origPreset = 0, loopOn = false, suppress = false, applyQ = null, applying = false;
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+const slotName = (n) => store.get(profileId)?.slots[n - 1]?.name || 'efeito ' + n;
 function renderPedalState() {
   const o = getOriginal();
-  $('pedalState').textContent = !lastRead ? 'Pedaleira não lida: o modo vale só no dashboard até você ler (aba Pedaleira).'
-    : (loadedPage ? `Pedaleira com a página ${loadedPage} (slots ${PAGES[loadedPage - 1].slots.join('-')} em A/B/C). ` : 'Pedaleira com o banco original. ') + (o ? `Original guardado em ${o.at.slice(0, 16).replace('T', ' ')}.` : 'Sem banco original guardado.');
-  $('btnLoadPage').disabled = !lastRead;
+  $('pedalState').textContent = !lastRead ? 'Pedaleira não lida: conecte e leia em Configuração › Conexão.'
+    : (modActive ? `Pedaleira com o efeito ${fsm.activeSlot ? fsm.activeSlot + ' (' + slotName(fsm.activeSlot) + ')' : 'do Modificado'} — só na RAM. ` : 'Pedaleira com o banco original. ') + (o ? `Original guardado em ${o.at.slice(0, 16).replace('T', ' ')}.` : 'Sem banco original guardado.');
 }
 function renderPageBar() {
   const p = store.get(profileId); if (!p) return;
-  $('pageBar').innerHTML = PAGES.map((pg) => `<div class="page ${pageOfSlot(selSlot) === pg.page ? 'sel' : ''} ${loadedPage === pg.page ? 'loaded' : ''}" data-p="${pg.page}"><b>Página ${pg.page} · ${pg.gesture}</b><span>${pg.slots.map((n, i) => 'ABC'[i] + ': ' + p.slots[n - 1].name).join(' · ')}</span></div>`).join('');
-  $('pageBar').querySelectorAll('.page').forEach((el) => (el.onclick = () => { selSlot = PAGES[+el.dataset.p - 1].slots[0]; renderSlots(); renderEditor(); renderPageBar(); pageSelected(+el.dataset.p); }));
+  $('pageBar').innerHTML = PAGES.map((pg) => `<div class="page ${pageOfSlot(selSlot) === pg.page ? 'sel' : ''} ${fsm.page === pg.page ? 'loaded' : ''}" data-p="${pg.page}"><b>Página ${pg.page} · ${pg.page === 1 ? 'A+B' : 'B+C'}</b><span>${pg.slots.map((n) => gestureLabel(n) + ': ' + p.slots[n - 1].name).join(' · ')}</span></div>`).join('');
+  $('pageBar').querySelectorAll('.page').forEach((el) => (el.onclick = () => { selSlot = PAGES[+el.dataset.p - 1].slots[0]; setPage(+el.dataset.p); renderSlots(); renderEditor(); }));
 }
-function pageSelected(page) {
-  if (fsm.mode !== MODES.MODIFICADO) return;
-  if ($('autoApply').checked && lastRead) { if (writing) { pendingPage = page; return; } loadPage(page, true); }
-  else if (lastRead) toast(`Página ${page} selecionada. Clique em "Carregar página na pedaleira".`);
-}
-// Modificado NAO grava na flash: o banco A/B/C da pagina vai so para a RAM da pedaleira. Ao desligar, volta o banco de fabrica.
-async function ramBank(bank, page) {
-  await link.setRamBank(bank); loadedPage = page; renderPageBar(); renderPedalState();
-  if (!engineOn && live && live.preset <= 2 && live.mode === 1) { // reaplica o preset ativo com o banco novo
-    const p = live.preset; busy++; try { await link.setLive('preset', 0xff); live = await link.setLive('preset', p); markLive(); } finally { busy--; }
+function setPage(page) { fsm.page = page; renderPageBar(); renderDash(); }
+// Efeito n nos tres presets (RAM) e confere o que a pedaleira aplicou; se nao recarregou, pula para outro preset identico.
+async function applyEffect(n) {
+  const o = getOriginal(); if (!o) throw new Error('leia a pedaleira antes (o banco original é guardado na leitura)');
+  const bank = buildBankForSlot(store.get(profileId), n, o.bank);
+  await link.pokeRamBank(bank); modActive = true;
+  let st = await link.readLive(true);
+  if (!(st.mode & 0x80)) {
+    if (st.mode !== 1) { await link.pokeLive('mode', 1); st = { ...st, mode: 1 }; }
+    const same = (ap) => ap.every((v, i) => v === bank[i]);
+    if (st.preset > 2 || !same(await link.readApplied())) {
+      const next = st.preset === 0 ? 1 : 0; await link.pokeLive('preset', next); st = { ...st, preset: next };
+      if (!same(await link.readApplied())) throw new Error('a pedaleira não aplicou o efeito');
+    }
   }
+  live = st; fsm.activeSlot = n; selSlot = n; fsm.page = pageOfSlot(n);
+  markLive(); renderDash(); renderSlots(); renderEditor(); renderPageBar(); renderPedalState();
+  log('info', `Efeito ${n} (${slotName(n)}) ativo na pedaleira.`);
 }
-async function loadPage(page, auto = false) {
-  const o = getOriginal();
-  if (!o) { toast('Leia a pedaleira antes: o banco original é guardado na leitura.', 'bad'); return false; }
-  if (!pedalReady()) return false;
-  let bank; try { bank = buildBankForPage(store.get(profileId), page, o.bank); } catch (e) { log('block', e.message); return false; }
-  writing = true;
-  try {
-    await withProgress('Carregando página ' + page, 3, async (say) => { say('enviando os slots à pedaleira (só RAM)'); await ramBank(bank, page); }, 'Página ' + page + ' ativa na pedaleira');
-    log('info', `Página ${page} carregada só na RAM (flash intacta; ao desligar volta o original).`);
-  } catch (e) { log('block', 'Falha ao carregar página: ' + e.message); writing = false; return false; }
-  writing = false;
-  if (pendingPage && pendingPage !== page) { const n = pendingPage; pendingPage = null; loadPage(n, true); } else pendingPage = null;
-  return true;
+function queueApply(n) { applyQ = n; if (!applying) runApply(); }
+async function runApply() {
+  applying = true;
+  while (applyQ != null) { const n = applyQ; applyQ = null; try { await applyEffect(n); } catch (e) { log('block', 'Falha ao trocar de efeito: ' + e.message); } }
+  applying = false;
+}
+// Loop sempre ligado com a pedaleira conectada: le os footswitches e o estado (preset/modo/afinador).
+async function pedalLoop() {
+  if (loopOn) return; loopOn = true; let n = 0, fails = 0;
+  fsm.t.doubleMs = Math.max(+$('tDbl').value || 0, 450); fsm.t.comboWindowMs = 250; // leitura pelo USB tem atraso: janelas maiores
+  log('info', 'Pedais: o site está lendo os footswitches.');
+  while (link.input && link.output && link.signatureSeen) {
+    if (busy) { await sleepMs(60); continue; }
+    try {
+      const fs = await link.readFs(); const now = performance.now();
+      if (n++ % 2 === 0) await followLive(await link.readLive(true));
+      if (suppress) { if (!fs.A && !fs.B && !fs.C) suppress = false; }
+      else if (!(live && live.mode & 0x80)) for (const k of ['A', 'B', 'C']) { if (fs[k] && !fsm.sw[k].down) fsm.press(k, now); else if (!fs[k] && fsm.sw[k].down) fsm.release(k, now); }
+      fails = 0;
+    } catch (e) { if (++fails === 6) log('block', 'Leitura dos pedais falhando: ' + e.message); await sleepMs(fails > 6 ? 800 : 80); }
+    await sleepMs(8);
+  }
+  loopOn = false; log('info', 'Pedais: leitura parada (pedaleira desconectada).');
+}
+async function followLive(st) {
+  const was = live; live = st; markLive();
+  const tun = (st.mode & 0x80) !== 0, wasTun = !!was && (was.mode & 0x80) !== 0;
+  if (tun !== wasTun) { suppress = true; fsm.swallow(); }
+  if (tun && !wasTun && !fsm.tunerActive) openTuner(true);
+  if (!tun && wasTun && fsm.tunerActive) { tunerFromPedal = true; closeModal(); }
+  if (tun || fsm.mode !== MODES.MODIFICADO || !modActive || applying || busy) return;
+  // No Modificado a pedaleira fica sempre em PRESET com um preset escolhido (A+B nativo liga o LIVE; tocar no preset ativo o desliga).
+  if (st.mode !== 1) { await link.pokeLive('mode', 1); live = { ...st, mode: 1 }; }
+  else if (st.preset > 2) { await link.pokeLive('preset', 0); live = { ...st, preset: 0 }; }
+}
+async function applyModeToPedal() {
+  renderMode();
+  if (!link.input || !link.output || !lastRead) return;
+  for (let t = 0; t < 100 && busy; t++) await sleepMs(50);
+  if (fsm.mode === MODES.MODIFICADO) {
+    if (!getOriginal()) return toast('Leia a pedaleira antes (Configuração › Conexão).', 'bad');
+    if (!modActive && live && live.preset <= 2) origPreset = live.preset;
+    const n = fsm.activeSlot || slotFor(fsm.page, 'A', 'single');
+    try { await withProgress('Modo Modificado', 2, async (say) => { say('carregando ' + slotName(n) + ' (só RAM)'); await applyEffect(n); }, 'Modificado ativo: use os pedais'); }
+    catch (e) { log('block', 'Não foi possível ativar o Modificado: ' + e.message); }
+  } else await restoreOriginal();
 }
 async function restoreOriginal() {
-  const o = getOriginal(); if (!o) { toast('Não há banco original guardado. Use Restaurar backup.', 'bad'); return false; }
-  if (!pedalReady()) return false;
-  try { await withProgress('Voltando ao original', 3, async (say) => { say('restaurando A/B/C na RAM'); await ramBank(o.bank, null); }, 'Pedaleira no modo ORIGINAL'); return true; }
-  catch (e) { log('block', 'Falha ao restaurar: ' + e.message); return false; }
-}
-// ---- Controle pelos pedais (Modificado): o site le os footswitches e troca de pagina/slot ----
-let engineOn = false;
-const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
-async function engineLoop() {
-  let n = 0;
-  while (engineOn) {
-    if (busy || link.waiter) { await sleepMs(30); continue; }
-    try {
-      busy++; const fs = await link.readFs(); const now = performance.now();
-      for (const k of ['A', 'B', 'C']) { if (fs[k] && !fsm.sw[k].down) fsm.press(k, now); else if (!fs[k] && fsm.sw[k].down) fsm.release(k, now); }
-      if (++n % 12 === 0) { live = await link.readLive(true); markLive(); }
-    } catch { /* falha momentanea */ } finally { busy--; }
-    await sleepMs(35);
-  }
-}
-async function engineSlot(ev) {
-  const page = pageOfSlot(ev.slot), o = getOriginal(); if (!o) return;
-  busy++;
+  const o = getOriginal(); if (!modActive || !o) return true;
   try {
-    const needLoad = loadedPage !== page;
-    if (needLoad) await ramBank(buildBankForPage(store.get(profileId), page, o.bank), page);
-    if (ev.gesture !== 'single' || needLoad) { live = await link.setLive('preset', 'ABC'.indexOf(ev.key)); markLive(); }
-    log('info', `Slot ${ev.slot} (${store.get(profileId).slots[ev.slot - 1].name}) ativo.`); renderDash();
-  } catch (e) { log('block', 'Falha ao trocar de slot: ' + e.message); } finally { busy--; }
+    await withProgress('Voltando ao original', 3, async (say) => {
+      say('restaurando A/B/C na RAM'); busy++;
+      try { await link.setRamBank(o.bank); modActive = false; const st = await link.readLive(true); if (st.mode !== 1 && !(st.mode & 0x80)) await link.pokeLive('mode', 1); live = await link.setLive('preset', origPreset); }
+      finally { busy--; }
+    }, 'Pedaleira no modo ORIGINAL');
+    fsm.activeSlot = null; markLive(); renderDash(); renderPedalState(); return true;
+  } catch (e) { log('block', 'Falha ao restaurar: ' + e.message); return false; }
 }
-async function setEngine(on) {
-  if (on === engineOn) return;
-  if (on) {
-    if (!pedalReady()) return; if (!getOriginal()) return toast('Leia a pedaleira antes (Configuração › Conexão).', 'bad');
-    // espera terminar a carga de pagina/escrita em andamento (antes o clique se perdia)
-    $('engToggle').disabled = true; for (let t = 0; t < 200 && (writing || busy || !$('modal').classList.contains('hidden')); t++) await sleepMs(50); $('engToggle').disabled = false;
-    fsm.t.doubleMs = 450; // leitura pelo USB tem ~90 ms de atraso: janela maior para o duplo toque
-    fsm.mode = MODES.MODIFICADO; renderMode();
-    try { await withProgress('Ativando o modo Modificado', 5, async (say) => { busy++; try { say('modo PRESET'); await link.setLive('mode', 1); const o = getOriginal(); say('carregando a página 1 (só RAM)'); await ramBank(buildBankForPage(store.get(profileId), 1, o.bank), 1); } finally { busy--; } }, 'Modificado ativo: use os pedais'); }
-    catch (e) { log('block', 'Não foi possível ativar: ' + e.message); return; }
-    engineOn = true; engineLoop();
-  } else {
-    engineOn = false; await sleepMs(150); fsm.t.doubleMs = +$('tDbl').value || 280;
-    if (getOriginal() && pedalReady()) await restoreOriginal();
-  }
-  $('engToggle').textContent = 'Controle pelos pedais: ' + (engineOn ? 'LIGADO' : 'desligado'); $('engToggle').classList.toggle('on', engineOn);
-}
-$('engToggle').onclick = () => setEngine(!engineOn);
-async function syncPedalToMode(force = false) {
-  if (!lastRead) return;
-  if (fsm.mode === MODES.MODIFICADO) { if (loadedPage !== pageOfSlot(selSlot)) await loadPage(pageOfSlot(selSlot)); }
-  else if (loadedPage || force) { if (loadedPage) await restoreOriginal(); }
-}
-function setMode(m) { if (fsm.mode === m) return; if (m === MODES.ORIGINAL && engineOn) setEngine(false); fsm.mode = m; log('info', 'modo ' + m); renderMode(); return syncPedalToMode(); }
-$('btnLoadPage').onclick = () => loadPage(pageOfSlot(selSlot));
+function setMode(m) { if (fsm.mode === m) return; fsm.mode = m; fsm.page = 1; log('info', 'modo ' + m); return applyModeToPedal(); }
 
 // ---------- MIDI ----------
 function refreshGate() {
@@ -253,10 +250,16 @@ function renderBank() {
 $('bankReset').onclick = () => { bankEdit = null; renderBank(); };
 $('readOnly').addEventListener('change', renderBank);
 function detectLoaded() {
-  loadedPage = null; const bank = lastRead?.bank; if (!bank) return;
+  modActive = false; const bank = lastRead?.bank; if (!bank) return;
   const o = getOriginal(), prof = store.get(profileId);
   if (o && o.bank.every((v, i) => v === bank[i])) return;
-  if (o) for (const pg of PAGES) { try { const b = buildBankForPage(prof, pg.page, o.bank); if (b.every((v, i) => v === bank[i])) { loadedPage = pg.page; return; } } catch { /* perfil mudou */ } }
+  const triple = [16, 32].every((off) => bank.slice(off, off + 16).every((v, i) => v === bank[i]));
+  if (o && triple) { // a pedaleira ficou com um efeito do Modificado na RAM (ex.: recarregou o site)
+    modActive = true;
+    for (let n = 1; n <= prof.slots.length; n++) { try { if (buildBankForSlot(prof, n, o.bank).every((v, i) => v === bank[i])) { fsm.activeSlot = n; break; } } catch { /* efeito invalido */ } }
+    if (fsm.mode === MODES.ORIGINAL) { log('info', 'A pedaleira estava com um efeito do Modificado: voltando ao original.'); setTimeout(restoreOriginal, 300); }
+    return;
+  }
   if (!o) saveOriginal(bank);
   else toast('O banco da pedaleira difere do original guardado. Se você o editou, grave em "Presets A/B/C" para atualizar o original.');
 }
@@ -265,12 +268,12 @@ async function commitBank(next, titulo, opts = {}) {
   if (!link.backupComplete) { log('block', 'Salve o backup completo antes de gravar (botão Salvar backup).'); return false; }
   if ($('readOnly').checked) { log('block', 'Desmarque "Somente leitura" para gravar.'); return false; }
   const d = diffBank(link.lastBank, next);
-  if (!d.length) { log('info', 'Nada a gravar: banco igual ao da pedaleira.'); if ('page' in opts) { loadedPage = opts.page; renderPageBar(); renderPedalState(); } return true; }
+  if (!d.length) { log('info', 'Nada a gravar: banco igual ao da pedaleira.'); return true; }
   if (!opts.skipConfirm && !confirm(`${titulo}\n\nIsto GRAVA na memória permanente da pedaleira (banco A/B/C). Backup salvo: sim.\n\n${d.join('\n')}\n\nConfirmar?`)) { log('info', 'Gravação cancelada.'); return false; }
   try {
     await withProgress('Gravando na pedaleira', 4, async (say) => { say('gravando e conferindo'); await link.writeBank(next, true); }, 'Gravado e verificado');
     lastRead.bank = link.lastBank.slice(); bankEdit = null;
-    if ('page' in opts) { loadedPage = opts.page; if (opts.page === null && !opts.keepOriginal) saveOriginal(next); } else { loadedPage = null; saveOriginal(next); }
+    modActive = false; saveOriginal(next);
     renderBank(); renderPageBar(); renderPedalState();
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + decodePresetBank(lastRead.bank).map((p) => `${p.name}: ${PRESET_FIELDS.map((f) => f + '=' + p[f]).join(' ')}`).join('\n');
     log('info', `Gravado e verificado por leitura de volta (${d.length} alteração(ões)).`); toast(titulo.startsWith('Carregar') ? 'Página carregada na pedaleira' : 'Gravado e verificado', 'ok');
@@ -296,13 +299,13 @@ function renderProfiles() {
 function renderSlots() {
   const p = store.get(profileId); if (!p) return;
   $('slots').innerHTML = p.slots.map((s) => `<div class="slot ${s.slot === selSlot ? 'sel' : ''} ${fsm.activeSlot === s.slot ? 'active' : ''}" data-n="${s.slot}" style="--c:${s.color}">
-    <b><em>${s.slot}</em>${s.name}</b><span>${'ABC'[(s.slot - 1) % 3]} · ${gestureLabel(s.slot) || ''} · ${s.category}${s.reservedEffect && s.category !== 'reservado' ? ' · reservado' : ''}</span></div>`).join('');
+    <b><em>${s.slot}</em>${s.name}</b><span>Pág. ${pageOfSlot(s.slot)} · ${gestureLabel(s.slot)} · ${s.category}${s.reservedEffect && s.category !== 'reservado' ? ' · reservado' : ''}</span></div>`).join('');
   $('slots').querySelectorAll('.slot').forEach((el) => (el.onclick = () => { selSlot = +el.dataset.n; renderSlots(); renderEditor(); renderPageBar(); }));
 }
-const gestureLabel = (n) => { for (const g of Object.keys(GESTURE_SLOT)) for (const k of Object.keys(GESTURE_SLOT[g])) if (GESTURE_SLOT[g][k] === n) return `${g === 'single' ? 'toque' : g === 'double' ? 'duplo' : 'longo'} ${k}`; };
+const gestureLabel = (n) => { const g = gestureOfSlot(n); return `${GESTURE_LABEL[g.gesture]} ${g.key}`; };
 function renderEditor() {
   const p = store.get(profileId); if (!p) return; const s = p.slots[selSlot - 1];
-  $('edTitle').textContent = `#${s.slot} · ${'ABC'[(s.slot - 1) % 3]} · ${gestureLabel(s.slot) || ''}`;
+  $('edTitle').textContent = `#${s.slot} · página ${pageOfSlot(s.slot)} · ${gestureLabel(s.slot)}`;
   const rows = SLOT_FIELDS.map(([k, l]) => [l, s[k]]).concat([['Volume', s.volume ?? 'do preset original']]);
   $('edForm').innerHTML = `<div style="margin-bottom:10px"><b>${s.name}</b><p class="muted">${s.description || 'Sem descrição.'}</p></div>${kv(rows)}
     <div class="row" style="margin-top:14px"><label class="fld inline" style="flex:1">Efeito da biblioteca <select id="fxPick">${lib.items.map((e) => `<option value="${e.id}" ${e.id === s.effectId ? 'selected' : ''}>${e.name}</option>`).join('')}</select></label><button id="fxApply" class="primary">Aplicar ao slot</button></div>
@@ -485,45 +488,31 @@ function stopTuner() {
 }
 $('dTuner').onclick = openTuner; $('dTunerM').onclick = openTuner;
 
-// ---------- Slot direto pelo dashboard ----------
+// ---------- Efeito direto pelo dashboard ----------
 async function activateSlot(n) {
-  if (fsm.tapMode) { fsm.tapMode = false; tapper.reset(); }
-  const o = getOriginal(); if (!pedalReady()) return; if (!o) return toast('Leia a pedaleira antes (Configuração › Conexão).', 'bad');
-  const page = pageOfSlot(n), idx = (n - 1) % 3;
-  for (let t = 0; t < 200 && (writing || busy || !$('modal').classList.contains('hidden')); t++) await sleepMs(50); // espera operacao em andamento
-  try {
-    await withProgress('Slot ' + n, 2, async (say) => {
-      say('enviando à pedaleira'); busy++;
-      try {
-        if (!live || live.mode !== 1) live = await link.setLive('mode', 1);
-        if (loadedPage !== page) { await link.setRamBank(buildBankForPage(store.get(profileId), page, o.bank)); loadedPage = page; }
-        if (live.preset === idx) await link.setLive('preset', 0xff);
-        try { live = await link.setLive('preset', idx); } catch { await sleepMs(200); live = await link.setLive('preset', idx); } // 1 nova tentativa
-      } finally { busy--; }
-    }, store.get(profileId).slots[n - 1].name + ' ativo');
-    fsm.activeSlot = n; selSlot = n; markLive(); renderDash(); renderPageBar(); log('info', `Slot ${n} ativo pelo dashboard.`);
-  } catch (e) { log('block', 'Falha ao ativar o slot: ' + e.message); }
+  if (!pedalReady()) return; if (!getOriginal()) return toast('Leia a pedaleira antes (Configuração › Conexão).', 'bad');
+  if (fsm.mode !== MODES.MODIFICADO) return;
+  if (!modActive && live && live.preset <= 2) origPreset = live.preset;
+  try { await withProgress(slotName(n), 1.5, async (say) => { say('enviando à pedaleira (só RAM)'); for (let t = 0; t < 60 && applying; t++) await sleepMs(50); await applyEffect(n); }, slotName(n) + ' ativo'); }
+  catch (e) { log('block', 'Falha ao ativar o efeito: ' + e.message); }
 }
-// Tap tempo ao vivo: muda so o TIME do delay do efeito atual, aplica na pedaleira e salva no slot.
+// Tap tempo (pedal C ou botao TAP): muda so o TIME do delay do efeito atual, aplica na pedaleira e salva no efeito.
 let tapTimer = null;
-function tapTick() { renderTap(tapper.tap(performance.now())); clearTimeout(tapTimer); tapTimer = setTimeout(applyTap, 1100); }
+function tapTick(at = performance.now()) { renderTap(tapper.tap(at)); const b = $('dTapC'); if (b) { b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 120); } clearTimeout(tapTimer); tapTimer = setTimeout(applyTap, 1200); }
 async function applyTap() {
-  const r = tapper.result(), n = fsm.activeSlot, o = getOriginal(); if (!r || !n || !o) return;
-  const step = delayStepFromMs(r.ms); store.updateSlot(profileId, n, { delayTime: step });
-  if (!link.input || !link.output) return;
-  busy++;
-  try {
-    const page = pageOfSlot(n), idx = (n - 1) % 3;
-    await link.setRamBank(buildBankForPage(store.get(profileId), page, o.bank)); loadedPage = page;
-    await link.setLive('preset', 0xff); live = await link.setLive('preset', idx); markLive();
-    log('info', `Tap: delay do slot ${n} = passo ${step} (${Math.round(msFromDelayStep(step))} ms), aplicado e salvo.`); toast(`Delay ${Math.round(msFromDelayStep(step))} ms salvo no slot ${n}`, 'ok');
-  } catch (e) { log('block', 'Tap: falha ao aplicar: ' + e.message); } finally { busy--; }
+  const r = tapper.result(), n = fsm.activeSlot; if (!r) return;
+  if (!n) return toast('Escolha um efeito antes de marcar o tap', 'bad');
+  const step = delayStepFromMs(r.ms), ms = Math.round(msFromDelayStep(step)), s = store.get(profileId).slots[n - 1];
+  const patch = { delayTime: step }; if (!s.delayMix) Object.assign(patch, { delayMix: 40, delayFb: s.delayFb || 35 }); // efeito sem delay ganha um delay audivel
+  store.updateSlot(profileId, n, patch); tapper.reset();
+  if (link.input && link.output && modActive) queueApply(n);
+  log('info', `Tap: delay do efeito ${n} (${slotName(n)}) = ${ms} ms (passo ${step}), salvo.`); toast(`Delay ${ms} ms salvo em ${slotName(n)}`, 'ok');
 }
 // ---------- Tap tempo ----------
 function renderTap(r) {
   $('tapOut').innerHTML = r ? `<b>${r.bpm} BPM</b> · ${r.ms} ms · delay ${Math.round(msFromDelayStep(delayStepFromMs(r.ms)))} ms (passo ${delayStepFromMs(r.ms)} de 31)` : 'Toque no TAP pelo menos 2 vezes.';
 }
-$('tapBtn').onclick = () => renderTap(tapper.tap(performance.now()));
+$('tapBtn').onclick = () => tapTick();
 
 // ---------- Dashboard: acesso rapido ----------
 const PRESET_LABELS = [['type', 'Tipo (amp)'], ['gain', 'Ganho'], ['tone', 'Tom'], ['reverb', 'Reverb'], ['feedback', 'Feedback do delay'], ['volume', 'Volume'], ['time', 'Tempo do delay'], ['mix', 'Mix do delay'], ['modulation', 'Modulação'], ['cabinet', 'Cabinet (IR)']];
@@ -531,18 +520,8 @@ const kv = (rows) => `<div class="kv">${rows.map(([k, v]) => `<span>${k}</span><
 let liveKind = 'live', live = null, busy = 0, prevMode = 1, lastPreset = 0;
 const pedalReady = () => { if (!link.input || !link.output) { toast('Conecte a pedaleira (Configuração › Conexão).', 'bad'); return false; } return true; };
 function markLive() { if (live && live.preset <= 2) lastPreset = live.preset; const md = live ? live.mode & 1 : -1; document.querySelectorAll('#dPresets .stomp').forEach((b) => b.classList.toggle('on', !!live && md === 1 && +b.dataset.i === live.preset)); $('dEdit').classList.toggle('on', md === 0 && liveKind === 'edit'); $('dLive').classList.toggle('on', md === 0 && liveKind === 'live'); $('dTuner').classList.toggle('on', !!live && (live.mode & 0x80) !== 0); }
-async function syncLive() { try { if (link.input && link.output) { live = await link.readLive(); markLive(); } } catch { /* sem pedaleira */ } }
-// Acompanha a pedaleira: footswitches fisicos mudam o preset/modo e o site reflete sozinho.
-setInterval(async () => {
-  if (engineOn || busy || link.waiter || !link.signatureSeen || !link.input || !link.output || document.hidden) return;
-  busy++;
-  try {
-    const st = await link.readLive(true); const was = live; live = st; markLive();
-    const tun = (st.mode & 0x80) !== 0, wasTun = !!was && (was.mode & 0x80) !== 0;
-    if (tun && !wasTun && !fsm.tunerActive) openTuner(true);
-    if (!tun && wasTun && fsm.tunerActive) { tunerFromPedal = true; closeModal(); }
-  } catch { /* ignora falha momentanea */ } finally { busy--; }
-}, 1500);
+async function syncLive() { try { if (link.input && link.output) { live = await link.readLive(); markLive(); if (link.signatureSeen) pedalLoop(); } } catch { /* sem pedaleira */ } }
+// O acompanhamento da pedaleira (preset/modo/afinador/pedais) e feito pelo pedalLoop.
 const NO_CMD = '<p class="muted">O site ainda <b>não consegue acionar</b> isso na pedaleira: não existe comando conhecido (troca de programa MIDI foi testada e a pedaleira ignorou). Próximo passo: capturar o que o CubeSuite oficial envia.</p>';
 function renderDash() {
   const presets = lastRead ? decodePresetBank(lastRead.bank) : null;
@@ -557,13 +536,17 @@ function renderDash() {
   }));
   markLive();
   const prof = store.get(profileId);
-  // Modificado: um botao estilo pedal por efeito, agrupado por footswitch (descricao em cima). Clicou = toca na pedaleira.
-  const COLS = [['A', [[1, 'Toque'], [4, 'Duplo'], [7, 'Longo']]], ['B', [[2, 'Toque'], [5, 'Duplo'], [8, 'Longo']]], ['C', [[3, 'Toque'], [6, 'Duplo'], [0, 'Longo']]]];
-  $('dSlots').innerHTML = !prof ? '' : COLS.map(([k, items]) => `<div class="fscol"><h4>${k}</h4>${items.map(([n, g]) => n
-    ? `<div class="stompcell"><small class="lbl">${g} ${k}</small><button class="stomp slotst ${fsm.activeSlot === n ? 'on' : ''}" data-n="${n}" style="--c:${prof.slots[n - 1].color}"><i></i><b>${n}</b></button><span class="desc">${prof.slots[n - 1].name}</span></div>`
-    : `<div class="stompcell"><small class="lbl">${g} ${k}</small><button class="stomp tap ${fsm.tapMode ? 'on' : ''}" id="dTapC"><i></i><b>TAP</b></button><span class="desc">${fsm.tapMode ? 'tap ligado: marque em C, A ou B sai' : 'tap tempo do delay'}</span></div>`).join('')}</div>`).join('');
+  // Modificado: pagina atual com 6 botoes estilo pedal (A e B: toque/duplo/longo) + C = TAP. Clicou = toca na pedaleira.
+  const pg = fsm.page;
+  $('dPageTabs').innerHTML = PAGES.map((x) => `<button class="${x.page === pg ? 'on' : ''}" data-p="${x.page}">Página ${x.page} · ${x.page === 1 ? 'limpos' : 'drive'} <small>${x.page === 1 ? 'A+B' : 'B+C'}</small></button>`).join('');
+  $('dPageTabs').querySelectorAll('button').forEach((b) => (b.onclick = () => setPage(+b.dataset.p)));
+  const cell = (n) => `<div class="stompcell"><small class="lbl">${gestureLabel(n)}</small><button class="stomp slotst ${fsm.activeSlot === n ? 'on' : ''}" data-n="${n}" style="--c:${prof.slots[n - 1].color}"><i></i><b>${n}</b></button><span class="desc">${prof.slots[n - 1].name}</span></div>`;
+  const act = fsm.activeSlot ? prof?.slots[fsm.activeSlot - 1] : null;
+  $('dSlots').innerHTML = !prof ? '' : ['A', 'B'].map((k) => `<div class="fscol"><h4>${k}</h4>${GESTURES.map((g) => cell(slotFor(pg, k, g))).join('')}</div>`).join('')
+    + `<div class="fscol"><h4>C</h4><div class="stompcell"><small class="lbl">Toque C (no ritmo)</small><button class="stomp tap" id="dTapC"><i></i><b>TAP</b></button><span class="desc">${act ? `delay de “${act.name}”: ${act.delayMix ? Math.round(msFromDelayStep(act.delayTime)) + ' ms' : 'desligado'}` : 'escolha um efeito'}</span></div>
+      <p class="muted center" style="font-size:12px">C não troca de efeito: só marca o tempo do delay do efeito atual e salva.</p></div>`;
   $('dSlots').querySelectorAll('button.slotst').forEach((b) => (b.onclick = () => activateSlot(+b.dataset.n)));
-  const tc = $('dTapC'); if (tc) tc.onclick = () => { if (fsm.tapMode) { tapTick(); } else { fsm.tapMode = true; tapper.reset(); toast('Tap tempo LIGADO: clique em TAP no ritmo (ou toque C). A ou B sai.', 'ok'); renderDash(); } };
+  $('dTapC').onclick = () => tapTick();
 }
 // Edit / Live preset: a pedaleira muda de modo por conta propria; o dashboard so orienta e, no Edit, le e guarda uma copia.
 async function saveEditedBank() {

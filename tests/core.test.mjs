@@ -15,13 +15,18 @@ test('ORIGINAL: toque simples A -> preset', () => {
   const { f, ev } = mk(); tap(f, 'A', 0); run(f, 0, 400);
   assert.equal(ev.at(-1).type, 'original-preset');
 });
-test('MODIFICADO: single/double/long -> slots 1..8', () => {
+test('MODIFICADO: A e B toque/duplo/longo -> efeitos 1..6 na pagina 1, 7..12 na pagina 2; C nao e efeito', () => {
   const { f, ev } = mk(); f.mode = MODES.MODIFICADO;
-  tap(f, 'B', 0); run(f, 0, 500);
-  tap(f, 'C', 1000); tap(f, 'C', 1150); run(f, 1000, 1700);
-  f.press('A', 2000); run(f, 2000, 2800); f.release('A', 2850);
-  const slots = ev.filter((e) => e.type === 'slot').map((e) => e.slot);
-  assert.deepEqual(slots, [2, 6, 7]);
+  tap(f, 'A', 0); run(f, 0, 500);
+  tap(f, 'A', 1000); tap(f, 'A', 1150); run(f, 1000, 1700);
+  f.press('B', 2000); run(f, 2000, 2800); f.release('B', 2850);
+  tap(f, 'C', 3000); run(f, 3000, 3500);
+  f.press('A', 4000); f.press('B', 4030); f.release('A', 4100); f.release('B', 4110); // nada (ja na pagina 1)
+  f.press('B', 5000); f.press('C', 5030); f.release('B', 5100); f.release('C', 5110); run(f, 5000, 5600); // pagina 2
+  assert.equal(f.page, 2);
+  tap(f, 'B', 6000); run(f, 6000, 6500);
+  assert.deepEqual(ev.filter((e) => e.type === 'slot').map((e) => e.slot), [1, 2, 6, 10]);
+  assert.equal(ev.filter((e) => e.type === 'tap').length, 1);
 });
 test('A+B longo alterna modo e NÃO dispara slots', () => {
   const { f, ev } = mk();
@@ -60,10 +65,10 @@ test('IR: converte WAV 16-bit stereo p/ 4096 B', () => {
   assert.ok(v.ok && v.warnings.length >= 3);
   assert.equal(convertIr(wav).length, 4096);
 });
-test('perfis: 8 slots, duplicar, exportar/importar', () => {
+test('perfis: 12 efeitos, duplicar, exportar/importar', () => {
   const mem = new Map(); const st = new ProfileStore({ getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) });
-  const p = st.profiles[0]; assert.equal(p.slots.length, 8);
-  const c = st.duplicate(p.id); st.swapSlots(c.id, 1, 8); assert.equal(st.get(c.id).slots[0].slot, 1);
+  const p = st.profiles[0]; assert.equal(p.slots.length, 12);
+  const c = st.duplicate(p.id); st.swapSlots(c.id, 1, 12); assert.equal(st.get(c.id).slots[0].slot, 1);
   const json = st.exportJson(); st.importJson(json); assert.ok(st.profiles.length >= 4);
 });
 test('backup: incompleto é recusado; completo verifica SHA-256', async () => {
@@ -79,17 +84,17 @@ test('efeitos não nativos são marcados', () => {
   assert.ok(validateSlot({ ...newSlot(1), reservedEffect: 'wah' }).some((m) => /não disponível/.test(m)));
 });
 
-test('C longo liga o tap tempo; toques em C so marcam o tempo e nao trocam de slot; C longo desliga', () => {
+test('C no MODIFICADO: cada toque (curto ou longo) so marca o tap, no instante em que desceu', () => {
   const { f, ev } = mk(); f.mode = MODES.MODIFICADO;
-  f.press('C', 0); run(f, 0, 800); f.release('C', 850); // liga
-  assert.equal(f.tapMode, true);
   for (const t of [1000, 1300, 1600]) { f.press('C', t); f.release('C', t + 40); }
-  run(f, 1600, 2400);
-  assert.equal(ev.filter((e) => e.type === 'tap').length, 3);
+  f.press('C', 2000); run(f, 2000, 2900); f.release('C', 2950);
+  run(f, 1000, 3500);
+  assert.deepEqual(ev.filter((e) => e.type === 'tap').map((e) => e.at), [1000, 1300, 1600, 2000]);
   assert.equal(ev.filter((e) => e.type === 'slot').length, 0);
-  f.press('A', 3000); f.release('A', 3040); run(f, 3000, 3500); // A sai do tap sem trocar de slot
-  assert.equal(f.tapMode, false);
+});
+test('swallow descarta gestos pendentes (saida do afinador nao troca de efeito)', () => {
+  const { f, ev } = mk(); f.mode = MODES.MODIFICADO;
+  tap(f, 'A', 0); f.swallow(); run(f, 0, 600);
+  f.press('B', 1000); f.swallow(); f.release('B', 1050); run(f, 1000, 1600);
   assert.equal(ev.filter((e) => e.type === 'slot').length, 0);
-  f.press('A', 4000); f.release('A', 4040); run(f, 4000, 4500); // fora do tap, A volta a escolher slot
-  assert.equal(ev.filter((e) => e.type === 'slot').at(-1).slot, 1);
 });

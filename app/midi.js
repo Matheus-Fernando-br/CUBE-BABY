@@ -40,7 +40,15 @@ export class MidiLink {
     if (!this.output) { this.log('block', 'sem porta de saida selecionada'); return false; }
     this.output.send(bytes); this.captured.push({ t: Date.now(), dir: 'out', hex: hex(bytes) }); this.log('tx', hex(bytes)); return true;
   }
+  // Uma pergunta por vez na porta: a pedaleira responde sem identificador, entao pedidos simultaneos trocavam as respostas
+  // ("resposta inesperada: memory"). Fila simples: cada pedido espera o anterior terminar.
   request(bytes, confirmed = false, timeoutMs = 1500) {
+    const run = () => this._request(bytes, confirmed, timeoutMs);
+    const p = (this._q || Promise.resolve()).then(run, run);
+    this._q = p.catch(() => {});
+    return p;
+  }
+  _request(bytes, confirmed = false, timeoutMs = 1500) {
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => { this.waiter = null; reject(new Error('sem resposta (timeout)')); }, timeoutMs);
       this.waiter = (d) => { clearTimeout(t); const r = parseResponse(d); r.ok ? resolve(r) : reject(new Error('resposta invalida: ' + r.error)); };
@@ -75,6 +83,17 @@ export class MidiLink {
     const st = await this.readLive();
     if (st[field] !== value) throw new Error(`a pedaleira nao confirmou (${field}=${st[field]}, esperado ${value})`);
     return st;
+  }
+  // Escrita rapida de 1 byte (preset/modo) sem leitura de volta: usada pelo controle pelos pedais.
+  async pokeLive(field, value) {
+    const addr = liveOff(field === 'preset' ? LIVE.PRESET : LIVE.MODE);
+    const ack = await this.request(writeMemory(LIVE.MEM, addr, [value]), true, 1500);
+    if (ack.kind !== 'ack') throw new Error('resposta inesperada: ' + ack.kind);
+  }
+  // Banco em RAM sem leitura de volta (rapido; o loop confere o preset aplicado).
+  async pokeRamBank(bank) {
+    const ack = await this.request(writeMemory(MEM.PRESETS_TYPE, 0x80000000, Array.from(bank)), true, 1500);
+    if (ack.kind !== 'ack') throw new Error('resposta inesperada: ' + ack.kind);
   }
   // Modo EDIT: copia os 13 bytes do preset p (0..2) do banco para a estrutura LIVE e entra em LIVE (0). Reversivel: voltar ao modo PRESET.
   // Preset aplicado agora (13 bytes, 0x80CA54): e o que o "segurar footswitch" da pedaleira salva no banco.
