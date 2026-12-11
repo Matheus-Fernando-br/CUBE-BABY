@@ -373,3 +373,6 @@ button.danger:hover{border-color:#ff6b6b;color:#ff6b6b}
 @media(max-width:600px){.irhead{gap:4px}.irhead .ico{padding:2px 5px;font-size:12px;min-height:30px}}
 .ircard,.irlibitem{grid-template-columns:minmax(0,1fr)}.irhead{min-width:0}
 @media(max-width:600px){.irlibitem .irhead{flex-wrap:wrap}.irlibitem .irhead .nm{flex:1 1 100%;white-space:normal;font-size:13px}.irlibitem .irhead .ico{flex:1}}
+.persistpicks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
+.persistpicks select{width:100%}
+@media (max-width:600px){.persistpicks{grid-template-columns:minmax(0,1fr)}}

@@ -42,16 +42,18 @@ export class MidiLink {
   }
   // Uma pergunta por vez na porta: a pedaleira responde sem identificador, entao pedidos simultaneos trocavam as respostas
   // ("resposta inesperada: memory"). Fila simples: cada pedido espera o anterior terminar.
-  request(bytes, confirmed = false, timeoutMs = 1500) {
-    const run = () => this._request(bytes, confirmed, timeoutMs);
+  request(bytes, confirmed = false, timeoutMs = 1500, expect = null) {
+    const run = () => this._request(bytes, confirmed, timeoutMs, expect);
     const p = (this._q || Promise.resolve()).then(run, run);
     this._q = p.catch(() => {});
     return p;
   }
-  _request(bytes, confirmed = false, timeoutMs = 1500) {
+  // expect(r): descarta respostas atrasadas de um pedido anterior (ex.: leitura de outro endereco que chegou depois do timeout).
+  _request(bytes, confirmed = false, timeoutMs = 1500, expect = null) {
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => { this.waiter = null; reject(new Error('sem resposta (timeout)')); }, timeoutMs);
-      this.waiter = (d) => { clearTimeout(t); const r = parseResponse(d); r.ok ? resolve(r) : reject(new Error('resposta invalida: ' + r.error)); };
+      const w = (d) => { const r = parseResponse(d); if (r.ok && expect && !expect(r)) { this.waiter = w; return; } clearTimeout(t); r.ok ? resolve(r) : reject(new Error('resposta invalida: ' + r.error)); };
+      this.waiter = w;
       if (!this.send(bytes, confirmed)) { clearTimeout(t); this.waiter = null; reject(new Error('envio bloqueado')); }
     });
   }
@@ -59,8 +61,17 @@ export class MidiLink {
     const out = [];
     for (let o = 0; o < len; o += MEM.READ_CHUNK) {
       const n = Math.min(MEM.READ_CHUNK, len - o);
-      const r = await this.request(readMemory(memType, addr + o, n), confirmed);
-      if (r.kind !== 'memory' || r.data.length !== n) throw new Error(`leitura incompleta em 0x${(addr + o).toString(16)} (${r.data?.length}/${n})`);
+      // Leitura nao altera nada: uma resposta perdida no USB e repetida (ate 3 tentativas) em vez de abortar tudo.
+      let r, err;
+      for (let t = 0; t < 3; t++) {
+        try {
+          r = await this.request(readMemory(memType, addr + o, n), confirmed, 1500, (x) => x.kind !== 'memory' || x.addr === addr + o);
+          if (r.kind === 'memory' && r.addr === addr + o && r.data.length === n) { err = null; break; }
+          err = new Error(`leitura incompleta em 0x${(addr + o).toString(16)} (${r.data?.length}/${n})`);
+        } catch (e) { err = e; if (/bloqueado/.test(e.message)) throw e; }
+        await sleep(60 * (t + 1));
+      }
+      if (err) throw err;
       out.push(...r.data);
       await new Promise((res) => setTimeout(res, 10));
     }

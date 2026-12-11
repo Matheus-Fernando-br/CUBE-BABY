@@ -19,6 +19,23 @@ export function slotToPresetBytes(slot, originalPreset16) {
   return b;
 }
 
+// Banco PERMANENTE para usar a pedaleira sem computador: um efeito do perfil em cada pedal (A, B, C).
+// picks = [n do pedal A, n do pedal B, n do pedal C] (1..12). Cada preset herda volume/IR/secoes do preset original do mesmo pedal.
+export function buildPersistentBank(profile, picks, originalBank) {
+  if (!profile || profile.slots?.length !== SLOT_COUNT) throw new Error(`perfil sem ${SLOT_COUNT} efeitos`);
+  if (!originalBank || originalBank.length !== 48) throw new Error('banco original (lido da pedaleira) ausente');
+  if (!Array.isArray(picks) || picks.length !== 3) throw new Error('escolha um efeito para cada pedal (A, B e C)');
+  const out = [];
+  picks.forEach((n, p) => {
+    const s = profile.slots[n - 1]; if (!s) throw new Error(`efeito invalido no pedal ${'ABC'[p]}: ${n}`);
+    if (s.empty) throw new Error(`o efeito escolhido para o pedal ${'ABC'[p]} esta vazio`);
+    out.push(...slotToPresetBytes(s, originalBank.slice(p * 16, p * 16 + 16)));
+  });
+  const bank = Uint8Array.from(out); const v = validateBank(bank);
+  if (!v.ok) throw new Error('efeito invalido para a pedaleira: ' + v.errors.join('; '));
+  return bank;
+}
+
 export function buildBankForSlot(profile, n, originalBank) {
   if (!profile || profile.slots?.length !== SLOT_COUNT) throw new Error(`perfil sem ${SLOT_COUNT} efeitos`);
   if (!originalBank || originalBank.length !== 48) throw new Error('banco original (lido da pedaleira) ausente');

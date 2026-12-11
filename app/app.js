@@ -6,7 +6,7 @@ import { TapTempo, delayStepFromMs, msFromDelayStep } from './tap.js';
 import { LevelMeter, fmtDb } from './meter.js';
 import { PitchListener } from './tuner.js';
 import { newSlot, validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modKind, SLOT_FIELDS } from './model.js';
-import { buildBankForSlot, pageOfSlot, PAGES } from './modified.js';
+import { buildBankForSlot, buildPersistentBank, pageOfSlot, PAGES } from './modified.js';
 import { parseWav, validateIr, convertIr, parseIrSector, validateIrSector, buildIrSector } from './ir.js';
 import { buildBackup, verifyBackup, bankFromBackup } from './backup.js';
 import { decodePresetBank, encodePresetBank, validateBank, PRESET_FIELDS, PRESET_LIMITS, PRESET_ORDER, readMemory } from './protocol.js';
@@ -251,14 +251,14 @@ $('btnRead').onclick = async () => {
     lastRead = await withProgress('Lendo a pedaleira', 25, (say) => link.readAll(manual, (s) => { log('info', 'lido: ' + s); say('lendo ' + s); }), 'Pedaleira lida com sucesso');
     const bank = decodePresetBank(lastRead.bank);
     $('readOut').textContent = `Dispositivo: ${lastRead.nameVersion.name}\n` + bank.map((p) => `${p.name}: type=${p.type} gain=${p.gain} tone=${p.tone} rev=${p.reverb} fb=${p.feedback} vol=${p.volume} time=${p.time} mix=${p.mix} mod=${p.modulation} cab=${p.cabinet} secoes(ir/delay/tone)=${p.irSection}/${p.delaySection}/${p.toneSection}`).join('\n');
-    syncLive(); link.backupComplete = false; bankEdit = null; detectLoaded(); renderDash(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite(); renderIrGrid();
+    syncLive(); link.backupComplete = false; bankEdit = null; detectLoaded(); renderDash(); renderBank(); refreshGate(); renderPedalState(); renderPageBar(); renderIrWrite(); renderIrGrid(); renderPersist();
     log('info', 'Leitura completa (banco 48 B lido 2x iguais + 8 IR). Nada foi gravado. Salve o backup para liberar a gravação.'); toast('Pedaleira lida', 'ok');
   } catch (e) { log('block', 'Leitura falhou: ' + e.message); }
 };
 $('btnSaveBackup').onclick = async () => {
   const b = await buildBackup({ presetBank48: lastRead?.bank, irSectors: lastRead?.ir || [], sysexLog: link.captured, device: { input: link.input?.name, output: link.output?.name, board: link.boardRevision }, diagnostics: { ua: navigator.userAgent, at: new Date().toISOString() } });
   if (!b.complete) log('info', 'Backup PARCIAL salvo (faltam: ' + b.missing.join(', ') + '). Não habilita escrita.');
-  else { link.backupComplete = true; log('info', 'Backup completo salvo: gravação do banco liberada (desmarque Somente leitura).'); toast('Backup completo salvo', 'ok'); refreshGate(); renderBank(); }
+  else { link.backupComplete = true; log('info', 'Backup completo salvo: gravação do banco liberada (desmarque Somente leitura).'); toast('Backup completo salvo', 'ok'); refreshGate(); renderBank(); renderPersist(); }
   dl(`cubebaby-backup-${Date.now()}.json`, JSON.stringify(b, null, 2));
 };
 
@@ -380,7 +380,52 @@ function renderSlots() {
   $('slots').innerHTML = ['A', 'B'].map((k) => `<div class="slotcol"><h4>${k}</h4>${GESTURES.map((g) => card(slotFor(edPage, k, g))).join('')}</div>`).join('');
   $('slots').querySelectorAll('[data-n],[data-edit]').forEach((b) => (b.onclick = () => pickEffect(+(b.dataset.n || b.dataset.edit))));
   $('slots').querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { const n = +b.dataset.del; if (!confirm(`Tirar "${p.slots[n - 1].name}" deste slot?`)) return; p.slots[n - 1] = { ...newSlot(n), name: '', empty: true }; store.save(); renderSlots(); renderDash(); }));
+  renderPersist();
 }
+// ---------- Gravar na pedaleira (permanente): um efeito por pedal A/B/C, funciona sem o computador ----------
+const PICK_KEY = 'cubebaby.persistPicks.v1';
+function persistPicks() {
+  const p = store.get(profileId), ok = (n) => n >= 1 && n <= p.slots.length && !p.slots[n - 1].empty;
+  let saved = []; try { saved = JSON.parse(localStorage.getItem(PICK_KEY))?.[profileId] || []; } catch { /* sem escolha salva */ }
+  const firstFull = p.slots.findIndex((s) => !s.empty) + 1;
+  const defaults = [slotFor(1, 'A', 'single'), slotFor(1, 'B', 'single'), slotFor(2, 'A', 'single')];
+  return [0, 1, 2].map((i) => (ok(saved[i]) ? saved[i] : ok(defaults[i]) ? defaults[i] : firstFull || 1));
+}
+function renderPersist() {
+  const p = store.get(profileId); if (!p || !$('persistPicks')) return;
+  const picks = persistPicks(), opts = (sel) => p.slots.map((s, i) => s.empty ? '' : `<option value="${i + 1}" ${i + 1 === sel ? 'selected' : ''}>${s.name} — ${gestureLabel(i + 1)} · pág. ${pageOfSlot(i + 1)}</option>`).join('');
+  $('persistPicks').innerHTML = ['A', 'B', 'C'].map((k, i) => `<label class="fld">Pedal ${k}<select data-pp="${i}">${opts(picks[i])}</select></label>`).join('');
+  $('persistPicks').querySelectorAll('select').forEach((el) => (el.onchange = () => {
+    const all = (() => { try { return JSON.parse(localStorage.getItem(PICK_KEY)) || {}; } catch { return {}; } })();
+    const cur = persistPicks(); cur[+el.dataset.pp] = +el.value; all[profileId] = cur; localStorage.setItem(PICK_KEY, JSON.stringify(all));
+  }));
+  const has = p.slots.some((s) => !s.empty);
+  $('btnPersist').disabled = !has;
+  $('persistMsg').textContent = !has ? 'Coloque pelo menos um efeito nos slots.' : !lastRead ? 'Conecte e leia a pedaleira (Configuração › Conexão) para gravar.' : !link.backupComplete ? 'Salve o backup completo antes de gravar (Configuração › Conexão).' : '';
+}
+$('btnPersist').onclick = async () => {
+  if (!lastRead || !link.lastBank) return log('block', 'Leia a pedaleira antes de gravar (Configuração › Conexão).');
+  if (!link.backupComplete) return log('block', 'Salve o backup completo antes de gravar (botão Salvar backup).');
+  if ($('readOnly').checked) { if (!confirm('A gravação está bloqueada (Somente leitura). Liberar agora?')) return; $('readOnly').checked = false; $('readOnly').dispatchEvent(new Event('change')); }
+  const o = getOriginal(); if (!o) return log('block', 'Banco original ausente: leia a pedaleira de novo.');
+  const prof = store.get(profileId), picks = persistPicks();
+  let next; try { next = buildPersistentBank(prof, picks, o.bank); } catch (e) { return log('block', e.message); }
+  const names = picks.map((n, i) => `Pedal ${'ABC'[i]}: ${prof.slots[n - 1].name}`).join('\n');
+  busy++;
+  try {
+    // A RAM pode estar com um efeito do Modificado: o banco atual e o que a pedaleira mostra agora (vai ser substituido inteiro).
+    link.lastBank = await link.readMem(5, 0, 48, true);
+    const ok = await commitBank(next, `Gravar na pedaleira (permanente)\n${names}`);
+    if (!ok) return;
+    modActive = false; fsm.activeSlot = null;
+    try { const st = await link.readLive(true); if (st.mode !== 1 && !(st.mode & 0x80)) await link.pokeLive('mode', 1); live = await link.setLive('preset', 0); } catch (e) { log('info', 'Gravado; não consegui selecionar o preset A: ' + e.message); }
+    fsm.mode = MODES.ORIGINAL; renderMode();
+    $('persistMsg').textContent = `Gravado e conferido em ${new Date().toLocaleString()}. Pode tirar o USB: os pedais A/B/C tocam esses efeitos.`;
+    toast('Gravado na pedaleira: pode tirar o USB', 'ok');
+    log('info', 'Banco permanente gravado a partir do Modificado: ' + names.replace(/\n/g, ' · '));
+  } catch (e) { log('block', 'Gravação falhou: ' + e.message); }
+  finally { busy--; }
+};
 function pickEffect(n) {
   const p = store.get(profileId), g = gestureOfSlot(n);
   openModal({ title: `Efeito para ${GESTURE_LABEL[g.gesture]} ${g.key} · página ${g.page}`, actions: [{ label: 'Cancelar' }],

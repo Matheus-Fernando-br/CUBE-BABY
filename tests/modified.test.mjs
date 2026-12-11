@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProfileStore, EffectLibrary, slotFromEffect } from '../app/store.js';
 import { newSlot, validateSlot, migrateLegacySlot } from '../app/model.js';
-import { buildBankForSlot, pageOfSlot, PAGES } from '../app/modified.js';
+import { buildBankForSlot, buildPersistentBank, slotToPresetBytes, pageOfSlot, PAGES } from '../app/modified.js';
 import { slotFor, gestureOfSlot } from '../app/fsm.js';
 import { validateBank } from '../app/protocol.js';
 
@@ -43,4 +43,22 @@ test('biblioteca de efeitos: semente, criar, aplicar a um slot, persistir', () =
   const e = lib.add({ name: 'Meu som', gain: 5 }); const sl = slotFromEffect(3, e);
   assert.equal(sl.slot, 3); assert.equal(sl.gain, 5); assert.equal(sl.effectId, e.id); assert.equal(sl.name, 'Meu som');
   assert.equal(new EffectLibrary(m).get(e.id).name, 'Meu som');
+});
+
+test('banco permanente: um efeito diferente em cada pedal, herdando volume/secoes do preset original do mesmo pedal', () => {
+  const st = new ProfileStore(mem()); const p = st.profiles[0];
+  const b = buildPersistentBank(p, [1, 4, 7], orig);
+  assert.equal(b.length, 48); assert.ok(validateBank(b).ok);
+  [1, 4, 7].forEach((n, i) => assert.deepEqual(Array.from(b.slice(i * 16, i * 16 + 16)), slotToPresetBytes(p.slots[n - 1], orig.slice(i * 16, i * 16 + 16))));
+  // bytes que o slot nao controla (secoes/padding 10..15) vem do proprio pedal no banco original
+  for (let i = 0; i < 3; i++) assert.deepEqual(Array.from(b.slice(i * 16 + 10, i * 16 + 16)), Array.from(orig.slice(i * 16 + 10, i * 16 + 16)));
+});
+
+test('banco permanente recusa escolha invalida, slot vazio e banco original ausente', () => {
+  const st = new ProfileStore(mem()); const p = st.profiles[0];
+  assert.throws(() => buildPersistentBank(p, [1, 2], orig), /cada pedal/);
+  assert.throws(() => buildPersistentBank(p, [1, 2, 99], orig), /pedal C/);
+  assert.throws(() => buildPersistentBank(p, [1, 2, 3], null), /original/);
+  const q = structuredClone(p); q.slots[1] = { ...q.slots[1], empty: true };
+  assert.throws(() => buildPersistentBank(q, [1, 2, 3], orig), /pedal B esta vazio/);
 });
