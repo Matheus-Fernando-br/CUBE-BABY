@@ -9,7 +9,7 @@ import { newSlot, validateSlot, NATIVE_EFFECTS, effectStatus, ALTERNATIVES, modK
 import { buildBankForSlot, pageOfSlot, PAGES } from './modified.js';
 import { parseWav, validateIr, convertIr, parseIrSector, validateIrSector, buildIrSector } from './ir.js';
 import { buildBackup, verifyBackup, bankFromBackup } from './backup.js';
-import { decodePresetBank, encodePresetBank, validateBank, PRESET_FIELDS, PRESET_LIMITS, PRESET_ORDER } from './protocol.js';
+import { decodePresetBank, encodePresetBank, validateBank, PRESET_FIELDS, PRESET_LIMITS, PRESET_ORDER, readMemory } from './protocol.js';
 
 const $ = (id) => document.getElementById(id);
 const logLines = [];
@@ -20,7 +20,7 @@ function toast(msg, kind = '') {
 function log(kind, msg) {
   const line = `${new Date().toISOString().slice(11, 23)} ${kind.toUpperCase().padEnd(5)} ${msg}`;
   logLines.push(line);
-  const d = document.createElement('div'); d.className = kind; d.textContent = line; $('log').appendChild(d); $('log').scrollTop = 1e9;
+  const d = document.createElement('div'); d.className = kind; d.textContent = line; const L = $('log'); L.appendChild(d); while (L.childElementCount > 600) L.firstChild.remove(); L.scrollTop = 1e9;
   if (kind === 'block' && !msg.startsWith('ENVIO BLOQUEADO')) toast(msg, 'bad');
 }
 // ---------- abas ----------
@@ -260,6 +260,32 @@ $('btnSaveBackup').onclick = async () => {
   if (!b.complete) log('info', 'Backup PARCIAL salvo (faltam: ' + b.missing.join(', ') + '). Não habilita escrita.');
   else { link.backupComplete = true; log('info', 'Backup completo salvo: gravação do banco liberada (desmarque Somente leitura).'); toast('Backup completo salvo', 'ok'); refreshGate(); renderBank(); }
   dl(`cubebaby-backup-${Date.now()}.json`, JSON.stringify(b, null, 2));
+};
+
+// Copia do firmware: le a flash (memoria 0) inteira em blocos de 128 B e baixa um .bin + SHA-256. SO LEITURA.
+$('btnFwDump').onclick = async () => {
+  if (!link.input || !link.output) return log('block', 'Clique em Detectar portas MIDI primeiro.');
+  const manual = !link.portMatches();
+  if (!confirm('Copiar o firmware da pedaleira? São só comandos de LEITURA (nada é gravado). Leva uns 3 a 5 minutos: não feche a aba nem desligue a pedaleira.')) return;
+  const MAX = 0x100000, CH = 128, buf = new Uint8Array(MAX); let end = MAX;
+  const readBlock = async (addr) => { for (let t = 0; t < 3; t++) { try { const r = await link.request(readMemory(0, addr, CH), manual); if (r.kind === 'memory' && r.data.length === CH && r.addr === addr) return r.data; } catch {} await new Promise((s) => setTimeout(s, 60)); } return null; };
+  try {
+    await withProgress('Copiando o firmware (só leitura)', 300, async (say) => {
+      for (let a = 0; a < MAX; a += CH) {
+        const d = await readBlock(a);
+        if (!d) { if (a === 0) throw new Error('a pedaleira não respondeu à leitura da flash'); end = a; log('info', `flash: leitura parou em 0x${a.toString(16)} (fim da memória?)`); break; }
+        buf.set(d, a);
+        if ((a & 0x3fff) === 0) say(`lido ${(a / 1024) | 0} KiB de até ${MAX / 1024} KiB`);
+      }
+    }, 'Firmware copiado');
+  } catch (e) { return log('block', 'Cópia do firmware falhou: ' + e.message); }
+  // memoria espelhada (o endereco da a volta): se a 2a metade repete a 1a, o tamanho real e a metade
+  for (let half = end / 2; half >= 0x40000 && end === half * 2; half /= 2) { if (buf.subarray(half, end).every((v, i) => v === buf[i])) { end = half; log('info', 'flash: espelho detectado, tamanho real 0x' + end.toString(16)); } else break; }
+  const img = buf.slice(0, end), sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', img))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+  dl(`cubebaby-firmware-${stamp}.bin`, img, 'application/octet-stream');
+  dl(`cubebaby-firmware-${stamp}.sha256.txt`, `${sha}  cubebaby-firmware-${stamp}.bin\ntamanho: ${end} bytes (0x${end.toString(16)})\n`, 'text/plain');
+  log('info', `Firmware copiado: ${end} bytes, SHA-256 ${sha}. Nada foi gravado.`); toast('Firmware copiado (arquivo .bin baixado)', 'ok');
 };
 
 // ---------- Banco A/B/C (gravação real do banco de 48 B) ----------
